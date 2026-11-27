@@ -6,7 +6,7 @@ Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz aras
 
 ## Kullanım
 
-1. İki cihazda da uygulamayı açın: `https://karadenizmehmet-debug.github.io/send-pc-phone/`
+1. İki cihazda da uygulamayı açın: `https://karadenizmehmet-debug.github.io/Send-pc-phone/`
 2. Bir cihazda görünen 6 haneli kodu diğer cihaza girip **Bağlan**'a basın. Telefonla PC ekranındaki QR kodu okutmak da olur.
 3. Bağlantı kurulunca **Dosya seç** (PC'de sürükle-bırak da çalışır) veya **Metni gönder**.
 4. Gelen dosya otomatik iner; inmezse satırdaki **İndir** düğmesine basın.
@@ -17,7 +17,8 @@ Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** i
 
 - Aktarım sırasında iki sayfa da açık kalmalı. Telefon ekranı kapanırsa veya sekme arka plana atılırsa aktarım yarıda kalabilir.
 - Gelen dosya tamamlanana kadar bellekte tutulur. Telefonda birkaç GB'lık tek dosya sorun çıkarabilir.
-- Eşleştirme için PeerJS'in ücretsiz genel sunucusu (`0.peerjs.com`) kullanılır. Bu sunucu yalnızca iki cihazı tanıştırır; dosya oradan geçmez. Ağlar doğrudan bağlantıya izin vermezse PeerJS'in TURN aktarıcısı devreye girer; bu durumda veri şifreli olarak aktarıcıdan geçer ve hız düşebilir.
+- Eşleştirme için PeerJS'in ücretsiz genel sunucusu (`0.peerjs.com`) kullanılır. Bu sunucu yalnızca iki cihazı tanıştırır, dosya oradan geçmez.
+- **Aktarıcı modu:** Doğrudan bağlantı 12 saniyede kurulamazsa (okul/kurum ağları WebRTC'yi engelleyebilir) uygulama kendiliğinden ücretsiz Piping Server'a (`ppng.io`) geçer. Bu sunucu veriyi saklamaz, iki cihaz bağlıyken akıtır. Dosyalar göndermeden önce tarayıcıda AES-GCM ile şifrelenir; anahtar iki cihaz arasında ECDH ile üretilir, sunucu içeriği göremez. Durum satırında "(aktarıcı üzerinden)" yazar.
 - Kodu bilen herkes bağlanmayı deneyebilir. Kodu yalnızca kendi cihazınızda kullanın, gerekirse **Yeni kod** ile değiştirin.
 
 ## Dosyalar
