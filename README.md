@@ -15,6 +15,18 @@ Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz aras
 
 Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** ile değiştirilebilir. Son bağlanılan kod da hatırlanır.
 
+## Uzaktan kontrol (Windows masaüstü sürümü)
+
+`Aktar.exe` açık olan bir bilgisayar, telefondan, tarayıcıdan ya da başka bir `Aktar.exe`'den uzaktan kontrol edilebilir.
+
+1. Kontrol edilecek PC'de **🖥️ Uzaktan kontrol (bu PC)** bölümünü açıp **izin ver**'i işaretleyin.
+2. Mod seçin: **Her bağlantıda onay iste** (PC başındaki kişi İzin ver/Reddet'e basar) ya da **Şifreyle bağlan** (en az 8 karakterlik şifre; 5 yanlış denemede 10 dakika kilit).
+3. Diğer cihazdan PC'nin koduna bağlanın, **Bu bilgisayarı uzaktan kontrol et**'e basın.
+4. Telefonda: dokun = sol tık, basılı tut = sağ tık, iki parmakla kaydır = fare tekerleği, ⌨️ = klavye ve özel tuşlar. PC'den: fare ve klavye doğrudan çalışır.
+5. Oturum sürerken PC ekranının üstünde kırmızı **"Uzaktan kontrol ediliyor"** bandı görünür; **Bitir** ile hemen kesilir.
+
+İsteğe bağlı: **Windows açılınca arka planda başlat** ve **kapatınca saatin yanındaki simgede çalış**.
+
 ## PC'ye uygulama olarak kurma (Windows)
 
 1. ZIP'i bir klasöre çıkarın.
@@ -27,8 +39,9 @@ Güncellemek için yeni ZIP'teki `Kur.bat`'ı tekrar çalıştırın. Kaldırmak
 
 - Aktarım sırasında iki sayfa da açık kalmalı. Telefon ekranı kapanırsa veya sekme arka plana atılırsa aktarım yarıda kalabilir.
 - Gelen dosya tamamlanana kadar bellekte tutulur. Telefonda birkaç GB'lık tek dosya sorun çıkarabilir.
+- Doğrudan bağlantı engelli ağlarda WebRTC önce Metered'ın ücretsiz ortak **Open Relay** TURN sunucusunu (80/443, TLS) dener; veri yine uçtan uca şifrelidir (DTLS).
 - Eşleştirme için PeerJS'in ücretsiz genel sunucusu (`0.peerjs.com`) kullanılır. Bu sunucu yalnızca iki cihazı tanıştırır, dosya oradan geçmez.
-- **Aktarıcı modu:** Doğrudan bağlantı 12 saniyede kurulamazsa (okul/kurum ağları WebRTC'yi engelleyebilir) uygulama kendiliğinden ücretsiz Piping Server'a (`ppng.io`) geçer. Bu sunucu veriyi saklamaz, iki cihaz bağlıyken akıtır. Dosyalar göndermeden önce tarayıcıda AES-GCM ile şifrelenir; anahtar iki cihaz arasında ECDH ile üretilir, sunucu içeriği göremez. Durum satırında "(aktarıcı üzerinden)" yazar. Hız için 4 paralel hat kullanılır; kesilen parçalar yeniden denenir.
+- **Aktarıcı modu:** Doğrudan bağlantı 12 saniyede kurulamazsa (okul/kurum ağları WebRTC'yi engelleyebilir) uygulama kendiliğinden ücretsiz Piping Server'a (`ppng.io`) geçer. Bu sunucu veriyi saklamaz, iki cihaz bağlıyken akıtır. Dosyalar göndermeden önce tarayıcıda AES-GCM ile şifrelenir; anahtar iki cihaz arasında ECDH ile üretilir, sunucu içeriği göremez. Durum satırında "(aktarıcı üzerinden)" yazar. Hız için 3 paralel hat kullanılır; kesilen parçalar yeniden denenir.
 - Kodu bilen herkes bağlanmayı deneyebilir. Kodu yalnızca kendi cihazınızda kullanın, gerekirse **Yeni kod** ile değiştirin.
 
 ## Dosyalar

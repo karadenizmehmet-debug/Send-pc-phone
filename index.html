@@ -50,6 +50,30 @@ progress{width:100%;height:8px;accent-color:var(--ana)}
 footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 #bildirim{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 #bildirim.goster{opacity:1}
+/* ---------- Uzaktan kontrol ---------- */
+#ukBtn{width:100%;margin-top:10px}
+.ayar label{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
+.ayar input[type=checkbox],.ayar input[type=radio]{width:20px;height:20px;flex:none;accent-color:var(--ana)}
+.ayar .girinti{padding-left:30px}
+details.kart summary{cursor:pointer;font-weight:700;list-style:none}
+details.kart summary::-webkit-details-marker{display:none}
+details.kart summary::after{content:' ▾';color:var(--soluk)}
+#ukEkran{position:fixed;inset:0;background:#000;z-index:30;display:flex;flex-direction:column}
+.ukArac{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#111827;color:#fff}
+.ukArac span{flex:1;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ukArac button{min-width:44px;height:40px;border:0;border-radius:8px;background:#374151;color:#fff;font-size:1rem;cursor:pointer}
+.ukArac button.kirmizi{background:#dc2626;padding:0 12px;font-weight:700}
+#ukTuslar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;background:#1f2937}
+#ukTuslar input{flex:1 1 100%;min-height:40px;background:#111827;color:#fff;border:1px solid #374151}
+#ukTuslar button{min-height:38px;padding:0 10px;border:0;border-radius:8px;background:#374151;color:#fff;font-size:.9rem}
+#ukAlan{flex:1;overflow:auto;position:relative;display:flex;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none}
+#ukGoruntu{display:block;flex:none;width:100%;height:auto;margin:auto;cursor:default;-webkit-user-drag:none}
+#ukMesaj{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e5e7eb;text-align:center;padding:20px;font-size:1.05rem}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
+#modal .kutu{background:var(--kart);color:var(--yazi);border-radius:14px;padding:18px;max-width:380px;width:100%;display:flex;flex-direction:column;gap:12px}
+#modal h3{margin:0}
+#modal .satir{justify-content:flex-end}
+.btn.kirmizi{background:#dc2626}
 #guncelle{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--ana);color:#fff;padding:10px 14px;align-items:center;justify-content:space-between;z-index:15}
 #guncelle button{background:#fff;color:var(--ana);border:0;border-radius:8px;min-height:40px;padding:0 14px;font-weight:700}
 .gizli{display:none!important}
@@ -98,7 +122,27 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
       <textarea id="metinGir" placeholder="Metin veya bağlantı yaz…"></textarea>
       <div class="satir" style="margin-top:8px"><button class="btn" id="metinBtn">Metni gönder</button></div>
     </div>
+    <button class="btn ikincil gizli" id="ukBtn">🖥️ Bu bilgisayarı uzaktan kontrol et</button>
   </section>
+
+  <details class="kart gizli ayar" id="ukAyarKart">
+    <summary>🖥️ Uzaktan kontrol (bu PC)</summary>
+    <div style="margin-top:10px">
+      <label><input type="checkbox" id="ukIzin"> Bu PC'nin uzaktan kontrol edilmesine izin ver</label>
+      <div id="ukDetay" class="girinti">
+        <label><input type="radio" name="ukMod" value="onay"> Her bağlantıda PC'de onay iste</label>
+        <label><input type="radio" name="ukMod" value="sifre"> Şifreyle bağlan (onay sorulmaz)</label>
+        <div id="ukSifreAlan" class="satir girinti" style="margin:6px 0">
+          <input type="password" id="ukSifre" placeholder="En az 8 karakter" autocomplete="new-password">
+          <button class="btn" id="ukSifreKaydet">Kaydet</button>
+        </div>
+        <p class="soluk girinti" id="ukSifreDurum" style="margin:0 0 6px"></p>
+      </div>
+      <label><input type="checkbox" id="ukGiris"> Windows açılınca arka planda başlat</label>
+      <label><input type="checkbox" id="ukTepsi"> Pencere kapatılınca saatin yanındaki simgede çalışmaya devam et</label>
+      <p class="soluk" style="margin:6px 0 0">Bağlantı sürerken ekranın üstünde kırmızı bir uyarı bandı görünür; oradaki <b>Bitir</b> ile kontrol hemen kesilir.</p>
+    </div>
+  </details>
 
   <section class="kart" id="gecmisKart">
     <h2>Aktarımlar</h2>
@@ -107,6 +151,29 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 </main>
 
 <footer>© Mehmet Karadeniz, 2026-2027 · Dosyalar sunucuya yüklenmez, cihazdan cihaza gider.</footer>
+<div id="ukEkran" class="gizli">
+  <div class="ukArac">
+    <span id="ukBaslik">Uzaktan kontrol</span>
+    <button id="ukKlavyeBtn" title="Klavye">⌨️</button>
+    <button id="ukUzBtn" title="Uzaklaştır">－</button>
+    <button id="ukYakBtn" title="Yakınlaştır">＋</button>
+    <button id="ukBitirBtn" class="kirmizi">Bitir</button>
+  </div>
+  <div id="ukTuslar" class="gizli">
+    <input id="ukYazi" placeholder="Buraya yaz, PC'ye gider" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button data-vk="13">Enter</button><button data-vk="8">⌫</button><button data-vk="9">Tab</button><button data-vk="27">Esc</button>
+    <button data-vk="37">←</button><button data-vk="38">↑</button><button data-vk="40">↓</button><button data-vk="39">→</button>
+    <button data-vk="46">Del</button><button data-vk="91">⊞ Win</button>
+    <button data-vk="67" data-ctrl="1">Ctrl+C</button><button data-vk="86" data-ctrl="1">Ctrl+V</button><button data-vk="90" data-ctrl="1">Ctrl+Z</button>
+    <button data-vk="9" data-alt="1">Alt+Tab</button><button data-vk="115" data-alt="1">Alt+F4</button>
+  </div>
+  <div id="ukAlan"><img id="ukGoruntu" alt="" draggable="false"><div id="ukMesaj">Bekleniyor…</div></div>
+</div>
+<div id="modal" class="gizli"><div class="kutu">
+  <h3 id="modalBaslik"></h3><div id="modalMetin"></div>
+  <input type="password" id="modalSifre" class="gizli" autocomplete="current-password">
+  <div class="satir"><button class="btn ikincil" id="modalHayir"></button><button class="btn" id="modalEvet"></button></div>
+</div></div>
 <div id="bildirim"></div>
 <div id="guncelle"><span>Yeni sürüm hazır</span><button id="yenileBtn">Yenile</button></div>
 
@@ -114,14 +181,14 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
 const ROLE_DENEME = 4;              // başarısız parça kaç kez yeniden denensin
-const ROLE_HAT = 4;                 // aktarıcıda paralel hat sayısı
+const ROLE_HAT = 3;                 // aktarıcıda paralel hat (3 gönderme + 3 dinleme = tarayıcının 6 bağlantı sınırı)
 const TAMPON_SINIRI = 4 * 1024 * 1024;
-const P2P_BEKLEME = 12000;          // doğrudan bağlantı için bekleme süresi
+const P2P_BEKLEME = 15000;          // doğrudan bağlantı için bekleme süresi (TURN dahil)
 const ROLE_SUNUCU = 'https://ppng.io/';
 const ROLE_YOL = 'aktar-mk/';
 
@@ -165,23 +232,55 @@ function bagliOldu(k){
   $('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
   $('baglanBtn').disabled=false;
   bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':'Bağlantı kuruldu');
+  karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
+  ekranAcikTut(true);
 }
 function baglantiBitti(k){
   if(aktif!==k)return;
   aktif=null;
+  ukDurdur(false);ukIzleyiciKapat(false);karsiYetenek=null;ukBtnGuncelle();
   durum('Bağlantı kapandı — hazır','bekliyor');
   $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');$('kodKart').classList.remove('gizli');
-  gelenler.forEach(g=>{if(!g.bitti){g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';}});
+  gelenler.forEach(g=>{if(!g.bitti){g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';g.ui.bitir();}});
+  ekranAcikTut(false);
 }
+
+// Bağlıyken telefon ekranı kapanmasın (ekran kapanınca tarayıcı aktarımı durdurur)
+let ekranKilidi=null, ekranIstegi=false;
+async function ekranAcikTut(ac){
+  ekranIstegi=ac;
+  try{
+    if(ac&&!ekranKilidi&&navigator.wakeLock&&document.visibilityState==='visible'){
+      ekranKilidi=await navigator.wakeLock.request('screen');
+      ekranKilidi.addEventListener('release',()=>{ekranKilidi=null;});
+    }else if(!ac&&ekranKilidi){await ekranKilidi.release();ekranKilidi=null;}
+  }catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ekranIstegi)ekranAcikTut(true);});
 
 // ---------- PeerJS (doğrudan bağlantı) ----------
 function qrCiz(metin){const q=qrcode(0,'M');q.addData(metin);q.make();$('qr').innerHTML=q.createImgTag(5,0);}
 
-function peerBaslat(){
+// Open Relay (Metered) ortak TURN sunucusu: 80/443 ve TLS üzerinden çalışır, kurum ağlarından geçer.
+// Kimlik bilgisi, Metered'ın herkese açık paylaştığı "static auth" sırrıyla zaman damgalı üretilir.
+async function iceSunuculari(){
+  const h='staticauth.openrelay.metered.ca';
+  const kullanici=(Math.floor(Date.now()/1000)+24*3600)+':aktar';
+  const a=await crypto.subtle.importKey('raw',new TextEncoder().encode('openrelayprojectsecret'),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+  const sifre=b64(await crypto.subtle.sign('HMAC',a,new TextEncoder().encode(kullanici)));
+  return [
+    {urls:'stun:stun.l.google.com:19302'},
+    {urls:[`turn:${h}:80`,`turn:${h}:80?transport=tcp`,`turn:${h}:443`,`turns:${h}:443?transport=tcp`],username:kullanici,credential:sifre},
+    {urls:'turn:eu-0.turn.peerjs.com:3478',username:'peerjs',credential:'peerjsp'}
+  ];
+}
+
+async function peerBaslat(){
   if(peer){peer.destroy();}
   durum('Sunucuya bağlanıyor…','bekliyor');
   $('benimKod').textContent=benimKod;
-  peer=new Peer(ON_EK+benimKod,{debug:1});
+  let ice;try{ice=await iceSunuculari();}catch(e){console.warn('ice',e);}
+  peer=new Peer(ON_EK+benimKod,{debug:1,...(ice?{config:{iceServers:ice}}:{})});
   peer.on('open',()=>{
     localStorage.setItem('aktarKod',benimKod);
     qrCiz(uygulamaAdresi()+'?k='+benimKod);
@@ -299,12 +398,13 @@ function roleNesnesi(karsi,anahtar){
   let acik=true, sonGonderim=Date.now(), siraNo=0;
   const hatlar=Array.from({length:ROLE_HAT},()=>Promise.resolve()); // her hat kendi içinde sıralı
   const kapanis=()=>{if(acik){acik=false;clearInterval(nabiz);baglantiBitti(k);}};
+  const hatta=(hat,is)=>{const p=hatlar[hat].then(is);hatlar[hat]=p.catch(()=>{});return p;};
   const k={tur:'role',karsi,parca:ROLE_PARCA,esZamanli:ROLE_HAT,anahtar,
-    gelenSon:0, bekleyenler:new Map(),
+    gelenSon:0, bekleyenler:new Map(), sonAlim:Date.now(),
     gonder(o,sure=60000){
       if(!acik)return Promise.reject(new Error('bağlantı kapalı'));
       const s=++siraNo, hat=s%ROLE_HAT;   // sıra numarası çağrı anında verilir
-      const p=hatlar[hat].then(async()=>{
+      const p=hatta(hat,async()=>{
         if(!acik)throw new Error('bağlantı kapalı');
         const govde=await cerceveSifrele({...o,s},anahtar);
         let sonHata;
@@ -314,9 +414,13 @@ function roleNesnesi(karsi,anahtar){
         }
         throw sonHata||new Error('gönderilemedi');
       });
-      hatlar[hat]=p.catch(()=>{});
       p.catch(kapanis);
       return p;
+    },
+    // Sıra numarasız, tek denemelik yoklama: başarısız olursa bağlantıyı kapatmaz
+    yokla(){
+      const hat=Math.floor(Math.random()*ROLE_HAT);
+      return hatta(hat,async()=>{await kutuyaGonder(karsi,await cerceveSifrele({t:'yokla'},anahtar),20000,hat);sonGonderim=Date.now();}).catch(()=>{});
     },
     kapat(){
       if(!acik)return;
@@ -324,8 +428,13 @@ function roleNesnesi(karsi,anahtar){
     },
     karsiKapatti:kapanis
   };
-  // Karşı taraf hâlâ dinliyor mu? Boşta kalınca küçük bir yoklama gönder.
-  const nabiz=setInterval(()=>{if(acik&&Date.now()-sonGonderim>20000)k.gonder({t:'yokla'},20000).catch(()=>{});},5000);
+  // Karşıdan 90 sn boyunca ne veri geldi ne de gönderdiğimiz bir şey alındıysa bağlantı kopmuştur
+  const nabiz=setInterval(()=>{
+    if(!acik)return;
+    const simdi=Date.now(), sessiz=Math.min(simdi-sonGonderim,simdi-k.sonAlim);
+    if(sessiz>90000){kapanis();return;}
+    if(simdi-sonGonderim>15000)k.yokla();
+  },5000);
   return k;
 }
 
@@ -387,7 +496,9 @@ async function kutuMesaji(buf){
     return;
   }
   const k=aktif;
-  if(!k||k!==k0||typeof o.s!=='number')return;
+  if(!k||k!==k0)return;
+  k.sonAlim=Date.now();
+  if(typeof o.s!=='number')return; // sırasız mesaj (yoklama)
   // Tekrarları at, sırayla işle
   if(o.s<=k.gelenSon||k.bekleyenler.has(o.s))return;
   k.bekleyenler.set(o.s,o);
@@ -516,6 +627,7 @@ function gelenIptal(g,benden){
 function veriGeldi(d,k){
   if(!d||typeof d!=='object')return;
   if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');return;}
+  if(typeof d.t==='string'&&(d.t==='yetenek'||d.t.startsWith('uk-'))){ukMesaj(d,k);return;}
   if(d.t==='metin'){metinSatiri('⬇️ Gelen metin',String(d.v2??d.v));bildir('Metin geldi');return;}
   if(d.t==='iptal'){
     const giden=gidenler.get(d.id);if(giden){ogeIptal(giden,false);return;}
@@ -565,6 +677,284 @@ $('kopBtn').onclick=()=>{if(aktif)aktif.kapat();};
 $('linkBtn').onclick=()=>kopyala(uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
 $('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;benimKod=rastgeleKod();peerBaslat();};
 window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
+
+// ---------- Uzaktan kontrol ----------
+// Kontrol edilen taraf yalnızca masaüstü uygulamasıdır (window.aktarMasaustu, preload.js).
+// Kontrol eden taraf telefon, tarayıcı ya da masaüstü uygulaması olabilir.
+const masaustu = window.aktarMasaustu || null;
+const ukAyar = Object.assign({izin:false,mod:'onay',tuz:null,ozet:null,giris:false,tepside:false},
+  (()=>{try{return JSON.parse(localStorage.getItem('ukAyar')||'{}');}catch{return {};}})());
+let ukOturum=null;     // bu PC kontrol ediliyorsa
+let ukIzleyici=null;   // bu cihaz karşıyı kontrol ediyorsa
+let karsiYetenek=null; // karşı taraf kontrol edilebilir mi
+let ukYanlis=0;
+
+function ukKaydet(){
+  localStorage.setItem('ukAyar',JSON.stringify(ukAyar));
+  if(masaustu)masaustu.ayar({giris:ukAyar.giris,tepside:ukAyar.tepside});
+  ukAyarGoster();
+  if(aktif)yetenekGonder(aktif);
+}
+function ukKullanilabilir(){return !!masaustu&&ukAyar.izin&&(ukAyar.mod==='onay'||!!ukAyar.ozet);}
+function yetenekGonder(k){if(masaustu)k.gonder({t:'yetenek',uk:ukKullanilabilir(),mod:ukAyar.mod}).catch(()=>{});}
+
+async function sifreOzet(sifre,tuz){
+  const a=await crypto.subtle.importKey('raw',kodlayici.encode(sifre),'PBKDF2',false,['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt:b64coz(tuz),iterations:150000,hash:'SHA-256'},a,256));
+}
+
+// --- Genel pencere (onay / şifre) ---
+function modalAc({baslik,metin,sifre=false,evet='Tamam',hayir='Vazgeç',sure=0}){
+  return new Promise(coz=>{
+    const m=$('modal'),inp=$('modalSifre');
+    $('modalBaslik').textContent=baslik;$('modalMetin').textContent=metin;
+    inp.classList.toggle('gizli',!sifre);inp.value='';
+    $('modalEvet').textContent=evet;$('modalHayir').textContent=hayir;
+    m.classList.remove('gizli');if(sifre)setTimeout(()=>inp.focus(),50);
+    let z=null,kalan=sure;
+    const bitir=ok=>{clearInterval(z);m.classList.add('gizli');$('modalEvet').onclick=$('modalHayir').onclick=inp.onkeydown=null;coz({ok,deger:inp.value});};
+    $('modalEvet').onclick=()=>bitir(true);$('modalHayir').onclick=()=>bitir(false);
+    inp.onkeydown=e=>{if(e.key==='Enter')bitir(true);};
+    if(sure){const yaz=()=>$('modalHayir').textContent=hayir+' ('+kalan+')';yaz();
+      z=setInterval(()=>{kalan--;if(kalan<=0)bitir(false);else yaz();},1000);}
+    m._kapat=()=>bitir(false);
+  });
+}
+
+// --- Kontrol edilen taraf (masaüstü) ---
+async function ukIstekGeldi(d,k){
+  const red=n=>k.gonder({t:'uk-red',neden:n}).catch(()=>{});
+  if(!ukKullanilabilir())return red('Bu PC\'de uzaktan kontrol kapalı.');
+  if(ukOturum)return red('Bu PC zaten kontrol ediliyor.');
+  if(ukAyar.mod==='sifre'){
+    const kilit=+localStorage.getItem('ukKilit')||0;
+    if(Date.now()<kilit)return red('Çok fazla yanlış şifre. '+Math.ceil((kilit-Date.now())/60000)+' dakika sonra tekrar deneyin.');
+    const dogru=typeof d.sifre==='string'&&d.sifre.length<=200&&await sifreOzet(d.sifre,ukAyar.tuz)===ukAyar.ozet;
+    if(!dogru){
+      if(++ukYanlis>=5){ukYanlis=0;localStorage.setItem('ukKilit',String(Date.now()+10*60000));}
+      return red('Şifre yanlış.');
+    }
+    ukYanlis=0;
+  }else{
+    masaustu.one(true);
+    const c=await modalAc({baslik:'Uzaktan kontrol isteği',metin:k.karsi+' kodlu cihaz bu bilgisayarı uzaktan kontrol etmek istiyor. İzin verirsen ekranını görecek, fare ve klavyeyi kullanabilecek.',evet:'İzin ver',hayir:'Reddet',sure:30});
+    masaustu.one(false);
+    if(!c.ok)return red('PC\'deki kullanıcı izin vermedi.');
+  }
+  if(aktif!==k)return;
+  try{await ukBaslat(k);}catch(e){console.warn(e);ukDurdur(false);red('Ekran açılamadı: '+(e.message||e));}
+}
+
+async function ukBaslat(k){
+  const kaynak=await masaustu.ekranKaynagi();
+  const akis=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{
+    chromeMediaSource:'desktop',chromeMediaSourceId:kaynak.id,maxWidth:kaynak.w,maxHeight:kaynak.h,maxFrameRate:15}}});
+  const video=document.createElement('video');video.muted=true;video.srcObject=akis;await video.play();
+  const o={k,akis,video,durdu:false,n:0,ack:null,zorla:true};
+  ukOturum=o;masaustu.oturum(true,k.karsi);
+  durum('Uzaktan kontrol ediliyor: '+k.karsi,'hata');
+  await k.gonder({t:'uk-tamam'});
+  ukDongu(o);
+}
+
+function ukDurdur(karsiyaBildir){
+  const o=ukOturum;if(!o)return;
+  o.durdu=true;ukOturum=null;
+  o.akis.getTracks().forEach(t=>t.stop());
+  o.ack&&o.ack();
+  masaustu.oturum(false);
+  if(aktif===o.k){durum('Bağlı: '+o.k.karsi+(o.k.tur==='role'?' (aktarıcı üzerinden)':''),'bagli');
+    if(karsiyaBildir)o.k.gonder({t:'uk-bitir'}).catch(()=>{});}
+  bildir('Uzaktan kontrol bitti');
+}
+
+async function ukDongu(o){
+  const tuval=document.createElement('canvas'),kucuk=document.createElement('canvas');
+  kucuk.width=48;kucuk.height=27;
+  const kc=kucuk.getContext('2d',{willReadFrequently:true});
+  let onceki=null,son=0;
+  while(!o.durdu){
+    const t0=performance.now(), vw=o.video.videoWidth, vh=o.video.videoHeight;
+    if(!vw){await bekle(100);continue;}
+    // Ekran değişmediyse kare gönderme (aktarıcıda veri tasarrufu)
+    kc.drawImage(o.video,0,0,48,27);
+    const px=kc.getImageData(0,0,48,27).data;
+    let fark=Infinity;
+    if(onceki){fark=0;for(let i=0;i<px.length;i+=4)fark+=Math.abs(px[i]-onceki[i])+Math.abs(px[i+1]-onceki[i+1])+Math.abs(px[i+2]-onceki[i+2]);}
+    if(!o.zorla&&fark<150&&t0-son<2000){await bekle(120);continue;}
+    o.zorla=false;onceki=px;
+    const role=o.k.tur==='role', olcek=Math.min(1,(role?1280:1600)/vw);
+    tuval.width=Math.round(vw*olcek);tuval.height=Math.round(vh*olcek);
+    tuval.getContext('2d').drawImage(o.video,0,0,tuval.width,tuval.height);
+    const blob=await new Promise(r=>tuval.toBlob(r,'image/jpeg',role?0.5:0.65));
+    if(o.durdu)break;
+    const n=++o.n, ackP=new Promise(r=>{o.ack=r;setTimeout(r,5000);});
+    try{await o.k.gonder({t:'uk-kare',n,v:await blob.arrayBuffer()});}catch{break;}
+    await ackP;o.ack=null;son=performance.now();
+    const gecen=performance.now()-t0;if(gecen<70)await bekle(70-gecen);
+  }
+}
+
+// --- Kontrol eden taraf ---
+function ukBtnGuncelle(){$('ukBtn').classList.toggle('gizli',!(aktif&&karsiYetenek&&karsiYetenek.uk));}
+
+async function ukIstegiBaslat(){
+  if(!aktif||!karsiYetenek||!karsiYetenek.uk||ukIzleyici)return;
+  const k=aktif;let sifre;
+  if(karsiYetenek.mod==='sifre'){
+    const c=await modalAc({baslik:'PC şifresi',metin:'Bu bilgisayarın uzaktan kontrol şifresini gir.',sifre:true,evet:'Bağlan'});
+    if(!c.ok||!c.deger)return;sifre=c.deger;
+  }
+  if(aktif!==k)return;
+  ukIzleyici={k,url:null,zoom:1,acik:true};
+  $('ukEkran').classList.remove('gizli');$('ukGoruntu').removeAttribute('src');
+  $('ukMesaj').classList.remove('gizli');
+  $('ukMesaj').textContent=sifre?'Bağlanılıyor…':'PC\'de onay bekleniyor…';
+  $('ukBaslik').textContent=k.karsi;
+  ukZoom(1);
+  try{await $('ukEkran').requestFullscreen?.();}catch{}
+  k.gonder({t:'uk-istek',sifre}).catch(()=>ukIzleyiciKapat(false,'Gönderilemedi'));
+}
+
+function ukIzleyiciKapat(karsiyaBildir,mesaj){
+  const z=ukIzleyici;if(!z)return;
+  ukIzleyici=null;
+  if(karsiyaBildir&&aktif===z.k)z.k.gonder({t:'uk-bitir'}).catch(()=>{});
+  $('ukEkran').classList.add('gizli');$('ukTuslar').classList.add('gizli');
+  if(z.url)URL.revokeObjectURL(z.url);
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  if(mesaj)modalAc({baslik:'Uzaktan kontrol',metin:mesaj,evet:'Tamam',hayir:'Kapat'});
+}
+
+function ukZoom(z){if(!ukIzleyici)return;ukIzleyici.zoom=Math.max(1,Math.min(4,z));$('ukGoruntu').style.width=(ukIzleyici.zoom*100)+'%';}
+
+let ukSonHareket=0;
+function ukGirdi(o){if(ukIzleyici&&aktif===ukIzleyici.k)aktif.gonder(o).catch(()=>{});}
+function ukKonum(e){const r=$('ukGoruntu').getBoundingClientRect();
+  return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
+
+(()=>{
+  const img=$('ukGoruntu'),alan=$('ukAlan');
+  // Fare (PC'den kontrol)
+  img.addEventListener('pointermove',e=>{
+    if(e.pointerType!=='mouse'||!ukIzleyici)return;
+    const t=performance.now(),ara=ukIzleyici.k.tur==='role'?200:40;
+    if(t-ukSonHareket<ara)return;ukSonHareket=t;
+    ukGirdi({t:'uk-fare',o:'hareket',...ukKonum(e)});
+  });
+  img.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;e.preventDefault();ukGirdi({t:'uk-fare',o:'bas',b:e.button,...ukKonum(e)});});
+  img.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')return;ukGirdi({t:'uk-fare',o:'birak',b:e.button,...ukKonum(e)});});
+  img.addEventListener('contextmenu',e=>e.preventDefault());
+  alan.addEventListener('wheel',e=>{if(!ukIzleyici)return;e.preventDefault();ukGirdi({t:'uk-fare',o:'teker',d:e.deltaY<0?1:-1,...ukKonum(e)});},{passive:false});
+  // Dokunma (telefondan kontrol): dokun = sol tık, basılı tut = sağ tık, iki parmak = kaydır
+  let dok=null,iki=null;
+  img.addEventListener('touchstart',e=>{
+    if(e.touches.length===1){
+      const t=e.touches[0],k=ukKonum(t);
+      dok={x:t.clientX,y:t.clientY,k,bitti:false};
+      dok.uzun=setTimeout(()=>{if(dok&&!dok.bitti){dok.bitti=true;ukGirdi({t:'uk-fare',o:'tikla',b:2,...dok.k});navigator.vibrate?.(30);}},550);
+    }else if(e.touches.length===2){
+      if(dok){clearTimeout(dok.uzun);dok=null;}
+      e.preventDefault();
+      iki={y:(e.touches[0].clientY+e.touches[1].clientY)/2,k:ukKonum(e.touches[0])};
+    }
+  },{passive:false});
+  img.addEventListener('touchmove',e=>{
+    if(dok&&e.touches.length===1){const t=e.touches[0];if(Math.hypot(t.clientX-dok.x,t.clientY-dok.y)>10){clearTimeout(dok.uzun);dok=null;}}
+    if(iki&&e.touches.length===2){
+      e.preventDefault();
+      const y=(e.touches[0].clientY+e.touches[1].clientY)/2,dy=y-iki.y;
+      if(Math.abs(dy)>25){ukGirdi({t:'uk-fare',o:'teker',d:dy>0?1:-1,...iki.k});iki.y=y;}
+    }
+  },{passive:false});
+  img.addEventListener('touchend',e=>{
+    if(dok&&e.touches.length===0){clearTimeout(dok.uzun);if(!dok.bitti){e.preventDefault();ukGirdi({t:'uk-fare',o:'tikla',b:0,...dok.k});}dok=null;}
+    if(e.touches.length<2)iki=null;
+  },{passive:false});
+
+  // Araç çubuğu
+  $('ukBitirBtn').onclick=()=>ukIzleyiciKapat(true);
+  $('ukYakBtn').onclick=()=>ukIzleyici&&ukZoom(ukIzleyici.zoom+0.5);
+  $('ukUzBtn').onclick=()=>ukIzleyici&&ukZoom(ukIzleyici.zoom-0.5);
+  $('ukKlavyeBtn').onclick=()=>{const t=$('ukTuslar');t.classList.toggle('gizli');if(!t.classList.contains('gizli'))$('ukYazi').focus();};
+  $('ukTuslar').querySelectorAll('button[data-vk]').forEach(b=>b.onclick=()=>
+    ukGirdi({t:'uk-kombo',vk:+b.dataset.vk,ctrl:!!b.dataset.ctrl,alt:!!b.dataset.alt}));
+
+  // Telefon klavyesi: yazılanı farkıyla gönder
+  const inp=$('ukYazi');let onceki='';
+  inp.addEventListener('input',()=>{
+    const v=inp.value;let i=0;
+    while(i<v.length&&i<onceki.length&&v[i]===onceki[i])i++;
+    for(let j=0;j<onceki.length-i;j++)ukGirdi({t:'uk-kombo',vk:8});
+    if(v.length>i)ukGirdi({t:'uk-yazi',m:v.slice(i)});
+    onceki=v;if(v.length>100){inp.value='';onceki='';}
+  });
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();ukGirdi({t:'uk-kombo',vk:13});inp.value='';onceki='';}
+    else if(e.key==='Backspace'&&!inp.value){ukGirdi({t:'uk-kombo',vk:8});}
+  });
+
+  // Fiziksel klavye (PC'den kontrol)
+  document.addEventListener('keydown',e=>{
+    if(!ukIzleyici||e.target===inp||!$('modal').classList.contains('gizli'))return;
+    if(['Control','Shift','Alt','Meta','AltGraph','OS'].includes(e.key))return;
+    e.preventDefault();
+    const altgr=e.getModifierState&&e.getModifierState('AltGraph');
+    if(e.key.length===1&&((!e.ctrlKey&&!e.altKey&&!e.metaKey)||altgr))ukGirdi({t:'uk-yazi',m:e.key});
+    else ukGirdi({t:'uk-kombo',vk:e.keyCode,ctrl:e.ctrlKey&&!altgr,alt:e.altKey&&!altgr,shift:e.shiftKey,win:e.metaKey});
+  });
+})();
+
+// Mesajlar: veriGeldi bunları buraya yollar
+function ukMesaj(d,k){
+  switch(d.t){
+    case 'yetenek':karsiYetenek=d;ukBtnGuncelle();return true;
+    case 'uk-istek':ukIstekGeldi(d,k);return true;
+    case 'uk-tamam':if(ukIzleyici)$('ukMesaj').textContent='Görüntü bekleniyor…';return true;
+    case 'uk-red':ukIzleyiciKapat(false,d.neden||'Bağlantı reddedildi.');return true;
+    case 'uk-bitir':ukDurdur(false);ukIzleyiciKapat(false);return true;
+    case 'uk-ack':if(ukOturum&&ukOturum.k===k&&d.n===ukOturum.n&&ukOturum.ack)ukOturum.ack();return true;
+    case 'uk-kare':{
+      if(!ukIzleyici||ukIzleyici.k!==k)return true;
+      k.gonder({t:'uk-ack',n:d.n}).catch(()=>{});
+      const url=URL.createObjectURL(new Blob([d.v],{type:'image/jpeg'})),eski=ukIzleyici.url;
+      ukIzleyici.url=url;$('ukGoruntu').src=url;
+      if(eski)setTimeout(()=>URL.revokeObjectURL(eski),1000);
+      $('ukMesaj').classList.add('gizli');
+      return true;}
+    case 'uk-fare':case 'uk-yazi':case 'uk-kombo':
+      if(ukOturum&&ukOturum.k===k){masaustu.girdi(d);ukOturum.zorla=true;}
+      return true;
+  }
+  return false;
+}
+
+// --- Ayar kartı (yalnızca masaüstü uygulamasında) ---
+function ukAyarGoster(){
+  $('ukIzin').checked=ukAyar.izin;
+  document.querySelectorAll('input[name=ukMod]').forEach(r=>r.checked=r.value===ukAyar.mod);
+  $('ukDetay').style.opacity=ukAyar.izin?1:.5;
+  $('ukSifreAlan').classList.toggle('gizli',ukAyar.mod!=='sifre');
+  $('ukSifreDurum').textContent=ukAyar.mod!=='sifre'?'':ukAyar.ozet?'Şifre belirlendi ✓ (değiştirmek için yenisini yaz)':'Şifre belirlenmedi — belirlenene kadar bağlanılamaz.';
+  $('ukGiris').checked=ukAyar.giris;$('ukTepsi').checked=ukAyar.tepside;
+}
+if(masaustu){
+  $('ukAyarKart').classList.remove('gizli');
+  ukAyarGoster();masaustu.ayar({giris:ukAyar.giris,tepside:ukAyar.tepside});
+  $('ukIzin').onchange=e=>{ukAyar.izin=e.target.checked;ukKaydet();};
+  document.querySelectorAll('input[name=ukMod]').forEach(r=>r.onchange=()=>{ukAyar.mod=r.value;ukKaydet();});
+  $('ukSifreKaydet').onclick=async()=>{
+    const s=$('ukSifre').value;
+    if(s.length<8){bildir('Şifre en az 8 karakter olmalı');return;}
+    ukAyar.tuz=b64(crypto.getRandomValues(new Uint8Array(16)));
+    ukAyar.ozet=await sifreOzet(s,ukAyar.tuz);
+    $('ukSifre').value='';ukKaydet();bildir('Şifre kaydedildi');
+  };
+  $('ukGiris').onchange=e=>{ukAyar.giris=e.target.checked;ukKaydet();};
+  $('ukTepsi').onchange=e=>{ukAyar.tepside=e.target.checked;ukKaydet();};
+  masaustu.bitirIstendi(()=>ukDurdur(true));
+}
+$('ukBtn').onclick=ukIstegiBaslat;
 
 peerBaslat();
 
