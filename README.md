@@ -13,6 +13,14 @@ Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz aras
 
 Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** ile değiştirilebilir. Son bağlanılan kod da hatırlanır.
 
+## PC'ye uygulama olarak kurma (Windows)
+
+1. ZIP'i bir klasöre çıkarın.
+2. `Kur.bat` dosyasına çift tıklayın. Yönetici izni gerekmez.
+3. Uygulama `%LOCALAPPDATA%\Aktar` klasörüne kopyalanır, masaüstüne ve Başlat menüsüne **Aktar** kısayolu eklenir. Kısayol uygulamayı Edge'de (yoksa Chrome'da) kendi penceresinde açar. Sayfa PC'den yüklendiği için GitHub'ın açılması gerekmez.
+
+Güncellemek için yeni ZIP'teki `Kur.bat`'ı tekrar çalıştırın. Kaldırmak için `Kaldir.bat`.
+
 ## Bilinmesi gerekenler
 
 - Aktarım sırasında iki sayfa da açık kalmalı. Telefon ekranı kapanırsa veya sekme arka plana atılırsa aktarım yarıda kalabilir.
