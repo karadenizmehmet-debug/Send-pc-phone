@@ -66,8 +66,8 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 #ukTuslar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;background:#1f2937}
 #ukTuslar input{flex:1 1 100%;min-height:40px;background:#111827;color:#fff;border:1px solid #374151}
 #ukTuslar button{min-height:38px;padding:0 10px;border:0;border-radius:8px;background:#374151;color:#fff;font-size:.9rem}
-#ukAlan{flex:1;overflow:auto;position:relative;display:flex;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none}
-#ukGoruntu{display:block;flex:none;width:100%;height:auto;margin:auto;cursor:default;-webkit-user-drag:none}
+#ukAlan{flex:1;overflow:hidden;position:relative;touch-action:none;-webkit-user-select:none;user-select:none}
+#ukGoruntu{position:absolute;display:block;max-width:none;cursor:default;-webkit-user-drag:none}
 #ukMesaj{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e5e7eb;text-align:center;padding:20px;font-size:1.05rem}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
 #modal .kutu{background:var(--kart);color:var(--yazi);border-radius:14px;padding:18px;max-width:380px;width:100%;display:flex;flex-direction:column;gap:12px}
@@ -154,6 +154,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <div id="ukEkran" class="gizli">
   <div class="ukArac">
     <span id="ukBaslik">Uzaktan kontrol</span>
+    <button id="ukDondurBtn" title="Ekranı döndür">🔄</button>
     <button id="ukKlavyeBtn" title="Klavye">⌨️</button>
     <button id="ukUzBtn" title="Uzaklaştır">－</button>
     <button id="ukYakBtn" title="Yakınlaştır">＋</button>
@@ -181,7 +182,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -806,12 +807,12 @@ async function ukIstegiBaslat(){
     if(!c.ok||!c.deger)return;sifre=c.deger;
   }
   if(aktif!==k)return;
-  ukIzleyici={k,url:null,zoom:1,acik:true};
+  ukIzleyici={k,url:null,acik:true};
   $('ukEkran').classList.remove('gizli');$('ukGoruntu').removeAttribute('src');
   $('ukMesaj').classList.remove('gizli');
   $('ukMesaj').textContent=sifre?'Bağlanılıyor…':'PC\'de onay bekleniyor…';
   $('ukBaslik').textContent=k.karsi;
-  ukZoom(1);
+  ukG.nw=ukG.nh=0;ukSigdir();
   try{await $('ukEkran').requestFullscreen?.();}catch{}
   k.gonder({t:'uk-istek',sifre}).catch(()=>ukIzleyiciKapat(false,'Gönderilemedi'));
 }
@@ -822,60 +823,131 @@ function ukIzleyiciKapat(karsiyaBildir,mesaj){
   if(karsiyaBildir&&aktif===z.k)z.k.gonder({t:'uk-bitir'}).catch(()=>{});
   $('ukEkran').classList.add('gizli');$('ukTuslar').classList.add('gizli');
   if(z.url)URL.revokeObjectURL(z.url);
+  try{screen.orientation.unlock();}catch{}
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   if(mesaj)modalAc({baslik:'Uzaktan kontrol',metin:mesaj,evet:'Tamam',hayir:'Kapat'});
 }
 
-function ukZoom(z){if(!ukIzleyici)return;ukIzleyici.zoom=Math.max(1,Math.min(4,z));$('ukGoruntu').style.width=(ukIzleyici.zoom*100)+'%';}
+// Görüntü yerleşimi: ekrana sığdır, iki parmakla yakınlaştır/kaydır
+const ukG={s:1,x:0,y:0,w0:0,h0:0,nw:0,nh:0};
+function ukSigdir(){
+  const alan=$('ukAlan'),img=$('ukGoruntu'),W=alan.clientWidth,H=alan.clientHeight;
+  const iw=img.naturalWidth||16,ih=img.naturalHeight||9,o=Math.min(W/iw,H/ih);
+  ukG.w0=iw*o;ukG.h0=ih*o;ukG.s=1;ukG.x=(W-ukG.w0)/2;ukG.y=(H-ukG.h0)/2;ukUygula();
+}
+function ukUygula(){
+  const alan=$('ukAlan'),W=alan.clientWidth,H=alan.clientHeight,w=ukG.w0*ukG.s,h=ukG.h0*ukG.s;
+  ukG.x=w<=W?(W-w)/2:Math.min(0,Math.max(W-w,ukG.x));
+  ukG.y=h<=H?(H-h)/2:Math.min(0,Math.max(H-h,ukG.y));
+  const st=$('ukGoruntu').style;st.left=ukG.x+'px';st.top=ukG.y+'px';st.width=w+'px';st.height=h+'px';
+}
+// fx, fy: alan içindeki odak noktası (piksel)
+function ukZoom(s,fx,fy){
+  const alan=$('ukAlan');if(fx==null){fx=alan.clientWidth/2;fy=alan.clientHeight/2;}
+  const yeni=Math.max(1,Math.min(5,s));
+  ukG.x=fx-(fx-ukG.x)*(yeni/ukG.s);ukG.y=fy-(fy-ukG.y)*(yeni/ukG.s);ukG.s=yeni;ukUygula();
+}
+window.addEventListener('resize',()=>{if(ukIzleyici)ukSigdir();});
+$('ukGoruntu').addEventListener('load',()=>{
+  const img=$('ukGoruntu');
+  if(img.naturalWidth!==ukG.nw||img.naturalHeight!==ukG.nh){ukG.nw=img.naturalWidth;ukG.nh=img.naturalHeight;ukSigdir();}
+});
 
 let ukSonHareket=0;
 function ukGirdi(o){if(ukIzleyici&&aktif===ukIzleyici.k)aktif.gonder(o).catch(()=>{});}
 function ukKonum(e){const r=$('ukGoruntu').getBoundingClientRect();
   return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
+function ukHareket(k,zorla){
+  const t=performance.now(),ara=ukIzleyici&&ukIzleyici.k.tur==='role'?150:40;
+  if(!zorla&&t-ukSonHareket<ara)return;ukSonHareket=t;
+  ukGirdi({t:'uk-fare',o:'hareket',...k});
+}
 
 (()=>{
   const img=$('ukGoruntu'),alan=$('ukAlan');
   // Fare (PC'den kontrol)
-  img.addEventListener('pointermove',e=>{
-    if(e.pointerType!=='mouse'||!ukIzleyici)return;
-    const t=performance.now(),ara=ukIzleyici.k.tur==='role'?200:40;
-    if(t-ukSonHareket<ara)return;ukSonHareket=t;
-    ukGirdi({t:'uk-fare',o:'hareket',...ukKonum(e)});
-  });
+  img.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&ukIzleyici)ukHareket(ukKonum(e));});
   img.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;e.preventDefault();ukGirdi({t:'uk-fare',o:'bas',b:e.button,...ukKonum(e)});});
   img.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')return;ukGirdi({t:'uk-fare',o:'birak',b:e.button,...ukKonum(e)});});
   img.addEventListener('contextmenu',e=>e.preventDefault());
-  alan.addEventListener('wheel',e=>{if(!ukIzleyici)return;e.preventDefault();ukGirdi({t:'uk-fare',o:'teker',d:e.deltaY<0?1:-1,...ukKonum(e)});},{passive:false});
-  // Dokunma (telefondan kontrol): dokun = sol tık, basılı tut = sağ tık, iki parmak = kaydır
-  let dok=null,iki=null;
-  img.addEventListener('touchstart',e=>{
+  alan.addEventListener('wheel',e=>{
+    if(!ukIzleyici)return;e.preventDefault();
+    if(e.ctrlKey){const r=alan.getBoundingClientRect();ukZoom(ukG.s*(e.deltaY<0?1.25:0.8),e.clientX-r.left,e.clientY-r.top);return;}
+    ukGirdi({t:'uk-fare',o:'teker',d:e.deltaY<0?1:-1,...ukKonum(e)});
+  },{passive:false});
+
+  // Dokunma (telefondan kontrol)
+  //  tek parmak sürükle = fare imleci parmağı izler   dokun = sol tık
+  //  basılı tut + bırak = sağ tık                     basılı tut + sürükle = sol tuşla sürükle
+  //  iki parmak aç/kapa = yakınlaştır (yakınken iki parmak = kaydır)
+  //  normal boyutta iki parmak yukarı/aşağı = fare tekerleği
+  let tek=null,iki=null;
+  const orta=(a,b,r)=>({x:(a.clientX+b.clientX)/2-r.left,y:(a.clientY+b.clientY)/2-r.top});
+  alan.addEventListener('touchstart',e=>{
+    if(!ukIzleyici)return;e.preventDefault();
     if(e.touches.length===1){
       const t=e.touches[0],k=ukKonum(t);
-      dok={x:t.clientX,y:t.clientY,k,bitti:false};
-      dok.uzun=setTimeout(()=>{if(dok&&!dok.bitti){dok.bitti=true;ukGirdi({t:'uk-fare',o:'tikla',b:2,...dok.k});navigator.vibrate?.(30);}},550);
+      tek={sx:t.clientX,sy:t.clientY,k,son:k,hareket:false,uzun:false,surukle:false};
+      tek.zaman=setTimeout(()=>{if(tek&&!tek.hareket){tek.uzun=true;navigator.vibrate?.(30);}},500);
     }else if(e.touches.length===2){
-      if(dok){clearTimeout(dok.uzun);dok=null;}
-      e.preventDefault();
-      iki={y:(e.touches[0].clientY+e.touches[1].clientY)/2,k:ukKonum(e.touches[0])};
+      if(tek){clearTimeout(tek.zaman);if(tek.surukle)ukGirdi({t:'uk-fare',o:'birak',b:0,...tek.son});tek=null;}
+      const [a,b]=e.touches,r=alan.getBoundingClientRect(),m=orta(a,b,r);
+      iki={d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),m0:m,s0:ukG.s,x0:ukG.x,y0:ukG.y,mod:null,sonY:m.y,
+        k:ukKonum({clientX:m.x+r.left,clientY:m.y+r.top})};
     }
   },{passive:false});
-  img.addEventListener('touchmove',e=>{
-    if(dok&&e.touches.length===1){const t=e.touches[0];if(Math.hypot(t.clientX-dok.x,t.clientY-dok.y)>10){clearTimeout(dok.uzun);dok=null;}}
-    if(iki&&e.touches.length===2){
-      e.preventDefault();
-      const y=(e.touches[0].clientY+e.touches[1].clientY)/2,dy=y-iki.y;
-      if(Math.abs(dy)>25){ukGirdi({t:'uk-fare',o:'teker',d:dy>0?1:-1,...iki.k});iki.y=y;}
+  alan.addEventListener('touchmove',e=>{
+    if(!ukIzleyici)return;e.preventDefault();
+    if(tek&&e.touches.length===1){
+      const t=e.touches[0];
+      if(!tek.hareket&&Math.hypot(t.clientX-tek.sx,t.clientY-tek.sy)>8){tek.hareket=true;if(!tek.uzun)clearTimeout(tek.zaman);}
+      if(!tek.hareket)return;
+      tek.son=ukKonum(t);
+      if(tek.uzun&&!tek.surukle){tek.surukle=true;ukGirdi({t:'uk-fare',o:'bas',b:0,...tek.k});}
+      ukHareket(tek.son);
+    }else if(iki&&e.touches.length===2){
+      const [a,b]=e.touches,r=alan.getBoundingClientRect(),m=orta(a,b,r),d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      if(!iki.mod){
+        if(Math.abs(d-iki.d0)>20)iki.mod='zoom';
+        else if(Math.hypot(m.x-iki.m0.x,m.y-iki.m0.y)>15)iki.mod=ukG.s>1.01?'zoom':'teker';
+        else return;
+      }
+      if(iki.mod==='zoom'){
+        const s=Math.max(1,Math.min(5,iki.s0*d/iki.d0));
+        ukG.s=s;ukG.x=m.x-(iki.m0.x-iki.x0)*(s/iki.s0);ukG.y=m.y-(iki.m0.y-iki.y0)*(s/iki.s0);ukUygula();
+      }else{
+        const dy=m.y-iki.sonY;
+        if(Math.abs(dy)>25){ukGirdi({t:'uk-fare',o:'teker',d:dy>0?1:-1,...iki.k});iki.sonY=m.y;}
+      }
     }
   },{passive:false});
-  img.addEventListener('touchend',e=>{
-    if(dok&&e.touches.length===0){clearTimeout(dok.uzun);if(!dok.bitti){e.preventDefault();ukGirdi({t:'uk-fare',o:'tikla',b:0,...dok.k});}dok=null;}
+  const bitti=e=>{
+    if(!ukIzleyici)return;e.preventDefault();
+    if(tek&&e.touches.length===0){
+      clearTimeout(tek.zaman);
+      if(tek.surukle)ukGirdi({t:'uk-fare',o:'birak',b:0,...tek.son});
+      else if(!tek.hareket)ukGirdi({t:'uk-fare',o:'tikla',b:tek.uzun?2:0,...tek.k});
+      else ukHareket(tek.son,true);
+      tek=null;
+    }
     if(e.touches.length<2)iki=null;
-  },{passive:false});
+  };
+  alan.addEventListener('touchend',bitti,{passive:false});
+  alan.addEventListener('touchcancel',bitti,{passive:false});
+
+  // Ekranı döndür (telefonun otomatik döndürmesi kapalı olsa da)
+  $('ukDondurBtn').onclick=async()=>{
+    try{
+      if(!document.fullscreenElement)await $('ukEkran').requestFullscreen();
+      const yatay=screen.orientation.type.startsWith('landscape');
+      await screen.orientation.lock(yatay?'portrait':'landscape');
+    }catch{bildir('Bu cihazda döndürülemiyor; telefonun otomatik döndürmesini aç');}
+  };
 
   // Araç çubuğu
   $('ukBitirBtn').onclick=()=>ukIzleyiciKapat(true);
-  $('ukYakBtn').onclick=()=>ukIzleyici&&ukZoom(ukIzleyici.zoom+0.5);
-  $('ukUzBtn').onclick=()=>ukIzleyici&&ukZoom(ukIzleyici.zoom-0.5);
+  $('ukYakBtn').onclick=()=>ukIzleyici&&ukZoom(ukG.s*1.5);
+  $('ukUzBtn').onclick=()=>ukIzleyici&&ukZoom(ukG.s/1.5);
   $('ukKlavyeBtn').onclick=()=>{const t=$('ukTuslar');t.classList.toggle('gizli');if(!t.classList.contains('gizli'))$('ukYazi').focus();};
   $('ukTuslar').querySelectorAll('button[data-vk]').forEach(b=>b.onclick=()=>
     ukGirdi({t:'uk-kombo',vk:+b.dataset.vk,ctrl:!!b.dataset.ctrl,alt:!!b.dataset.alt}));

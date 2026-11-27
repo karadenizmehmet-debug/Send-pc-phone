@@ -22,7 +22,7 @@ Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** i
 1. Kontrol edilecek PC'de **🖥️ Uzaktan kontrol (bu PC)** bölümünü açıp **izin ver**'i işaretleyin.
 2. Mod seçin: **Her bağlantıda onay iste** (PC başındaki kişi İzin ver/Reddet'e basar) ya da **Şifreyle bağlan** (en az 8 karakterlik şifre; 5 yanlış denemede 10 dakika kilit).
 3. Diğer cihazdan PC'nin koduna bağlanın, **Bu bilgisayarı uzaktan kontrol et**'e basın.
-4. Telefonda: dokun = sol tık, basılı tut = sağ tık, iki parmakla kaydır = fare tekerleği, ⌨️ = klavye ve özel tuşlar. PC'den: fare ve klavye doğrudan çalışır.
+4. Telefonda: parmağı sürükle = imleç izler, dokun = sol tık, basılı tut = sağ tık, basılı tut + sürükle = sol tuşla sürükle, iki parmak aç/kapa = yakınlaştır (yakınken iki parmak = görüntüyü kaydır), normal boyutta iki parmak yukarı/aşağı = fare tekerleği, 🔄 = ekranı yan çevir, ⌨️ = klavye ve özel tuşlar. PC'den: fare ve klavye doğrudan çalışır, Ctrl + tekerlek = yakınlaştır.
 5. Oturum sürerken PC ekranının üstünde kırmızı **"Uzaktan kontrol ediliyor"** bandı görünür; **Bitir** ile hemen kesilir.
 
 İsteğe bağlı: **Windows açılınca arka planda başlat** ve **kapatınca saatin yanındaki simgede çalış**.
