@@ -42,6 +42,9 @@ textarea{width:100%;min-height:70px;resize:vertical}
 .ust{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .ad{font-weight:600;word-break:break-all}
 progress{width:100%;height:8px;accent-color:var(--ana)}
+.sag{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.iptal{min-width:36px;height:36px;border-radius:50%;border:1px solid var(--cizgi);background:transparent;color:var(--soluk);font-size:1rem;cursor:pointer}
+.iptal:hover{color:var(--hata);border-color:var(--hata)}
 .liste a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .metin{white-space:pre-wrap;word-break:break-word;background:var(--bg);padding:8px;border-radius:8px}
 footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
@@ -89,6 +92,7 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
       <input type="file" id="dosyaSec" multiple hidden>
       <div style="font-size:2rem">📁</div>
       <div><b>Dosya seç</b> <span class="soluk">ya da buraya sürükle</span></div>
+      <div class="soluk" style="font-size:.8rem;margin-top:4px">Birden fazla dosya seçilirse tek ZIP olarak gider.</div>
     </label>
     <div style="margin-top:10px">
       <textarea id="metinGir" placeholder="Metin veya bağlantı yaz…"></textarea>
@@ -108,12 +112,14 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 
 <script src="./lib/peerjs.min.js"></script>
 <script src="./lib/qrcode.js"></script>
+<script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
 const ROLE_DENEME = 4;              // başarısız parça kaç kez yeniden denensin
+const ROLE_HAT = 4;                 // aktarıcıda paralel hat sayısı
 const TAMPON_SINIRI = 4 * 1024 * 1024;
 const P2P_BEKLEME = 12000;          // doğrudan bağlantı için bekleme süresi
 const ROLE_SUNUCU = 'https://ppng.io/';
@@ -200,7 +206,7 @@ function p2pKur(c,acilinca){
   let k=null;
   c.on('open',()=>{
     if(aktif){c.close();return;}
-    k={tur:'p2p',karsi:c.peer.replace(ON_EK,''),parca:P2P_PARCA,
+    k={tur:'p2p',karsi:c.peer.replace(ON_EK,''),parca:P2P_PARCA,esZamanli:1,
       async gonder(o){await tamponBosalsin(c);if(!c.open)throw new Error('kapalı');c.send(o);},
       kapat(){c.close();}};
     acilinca&&acilinca();
@@ -243,8 +249,9 @@ function otomatikBaglan(){
 
 // ---------- Aktarıcı (Piping Server, uçtan uca şifreli) ----------
 // Çerçeve: [0]+JSON (düz)  |  [1]+iv(12)+AES-GCM( [uzunluk 4B][JSON başlık][yük] )
+// Hız için ROLE_HAT kadar paralel hat (ayrı kutu adresi) kullanılır; alıcı sıra numarasıyla yeniden sıralar.
 const kodlayici=new TextEncoder(), cozucu=new TextDecoder();
-function kutuAdresi(kod){return ROLE_SUNUCU+ROLE_YOL+kod+'/gelen';}
+function kutuAdresi(kod,hat=0){return ROLE_SUNUCU+ROLE_YOL+kod+'/gelen'+(hat?'-'+hat:'');}
 
 async function anahtarCifti(){return crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveKey']);}
 async function ortakAnahtar(ozel,karsiPub){
@@ -274,10 +281,10 @@ async function cerceveCoz(buf,anahtar){
   return {duz:false,o};
 }
 
-async function kutuyaGonder(kod,govde,sure){
+async function kutuyaGonder(kod,govde,sure,hat=0){
   const ac=new AbortController();const z=setTimeout(()=>ac.abort(),sure);
   try{
-    const r=await fetch(kutuAdresi(kod),{method:'POST',body:govde,signal:ac.signal});
+    const r=await fetch(kutuAdresi(kod,hat),{method:'POST',body:govde,signal:ac.signal});
     const t=await r.text();
     if(!r.ok)throw new Error('aktarıcı '+r.status+' '+t.replace(/\s+/g,' ').slice(0,80));
   }catch(e){if(e.name==='AbortError')throw new Error('zaman aşımı');throw e;}
@@ -289,29 +296,33 @@ const duzCerceve=o=>new Blob([new Uint8Array([0]),JSON.stringify(o)]);
 let roleBekleyen=null; // {kod, cift, coz, red}
 
 function roleNesnesi(karsi,anahtar){
-  let sira=Promise.resolve(), acik=true, sonGonderim=Date.now(), siraNo=0;
-  const k={tur:'role',karsi,parca:ROLE_PARCA,anahtar,gelenSon:0,
+  let acik=true, sonGonderim=Date.now(), siraNo=0;
+  const hatlar=Array.from({length:ROLE_HAT},()=>Promise.resolve()); // her hat kendi içinde sıralı
+  const kapanis=()=>{if(acik){acik=false;clearInterval(nabiz);baglantiBitti(k);}};
+  const k={tur:'role',karsi,parca:ROLE_PARCA,esZamanli:ROLE_HAT,anahtar,
+    gelenSon:0, bekleyenler:new Map(),
     gonder(o,sure=60000){
-      const p=sira.then(async()=>{
+      if(!acik)return Promise.reject(new Error('bağlantı kapalı'));
+      const s=++siraNo, hat=s%ROLE_HAT;   // sıra numarası çağrı anında verilir
+      const p=hatlar[hat].then(async()=>{
         if(!acik)throw new Error('bağlantı kapalı');
-        // Sıra numarası: yeniden denemede aynı parça iki kez gelirse alıcı atlar
-        const govde=await cerceveSifrele({...o,s:++siraNo},anahtar);
+        const govde=await cerceveSifrele({...o,s},anahtar);
         let sonHata;
         for(let d=1;d<=ROLE_DENEME;d++){
-          try{await kutuyaGonder(karsi,govde,sure);sonGonderim=Date.now();return;}
-          catch(e){sonHata=e;console.warn('röle deneme '+d,e);if(!acik)break;await bekle(1500*d);}
+          try{await kutuyaGonder(karsi,govde,sure,hat);sonGonderim=Date.now();return;}
+          catch(e){sonHata=e;console.warn('aktarıcı hat '+hat+' deneme '+d,e);if(!acik)break;await bekle(1500*d);}
         }
         throw sonHata||new Error('gönderilemedi');
       });
-      sira=p.catch(()=>{});
-      p.catch(()=>{if(acik){acik=false;clearInterval(nabiz);baglantiBitti(k);}});
+      hatlar[hat]=p.catch(()=>{});
+      p.catch(kapanis);
       return p;
     },
     kapat(){
       if(!acik)return;
-      k.gonder({t:'kapat'},5000).catch(()=>{}).finally(()=>{acik=false;clearInterval(nabiz);baglantiBitti(k);});
+      k.gonder({t:'kapat'},5000).catch(()=>{}).finally(kapanis);
     },
-    karsiKapatti(){acik=false;clearInterval(nabiz);baglantiBitti(k);}
+    karsiKapatti:kapanis
   };
   // Karşı taraf hâlâ dinliyor mu? Boşta kalınca küçük bir yoklama gönder.
   const nabiz=setInterval(()=>{if(acik&&Date.now()-sonGonderim>20000)k.gonder({t:'yokla'},20000).catch(()=>{});},5000);
@@ -327,34 +338,37 @@ async function roleIleBaglan(kod){
     const sonuc=await Promise.race([bekleyen,bekle(20000).then(()=>{throw new Error('yanıt yok');})]);
     bagliOldu(roleNesnesi(kod,sonuc));
   }catch(e){
-    console.warn('röle',e);
+    console.warn('aktarıcı',e);
     baglaniyor=false;$('baglanBtn').disabled=false;
     durum('Bağlantı kurulamadı. Diğer cihazda sayfa açık mı?','hata');
   }finally{roleBekleyen=null;}
 }
 
-// Her cihaz kendi gelen kutusunu sürekli dinler
+// Her cihaz kendi gelen kutularını (ROLE_HAT hat) sürekli dinler
 let kutuNesil=0;
-async function gelenKutusuBaslat(){
+function gelenKutusuBaslat(){
   const nesil=++kutuNesil, kod=benimKod;
-  let hata=0;
-  while(nesil===kutuNesil){
-    try{
-      const r=await fetch(kutuAdresi(kod),{cache:'no-store'});
-      if(!r.ok){await r.text().catch(()=>{});throw new Error('kutu '+r.status);}
-      const buf=await r.arrayBuffer();
-      hata=0;
-      if(nesil!==kutuNesil)break;
-      await kutuMesaji(buf);
-    }catch(e){
-      hata++;await bekle(Math.min(1000*hata,10000));
+  for(let hat=0;hat<ROLE_HAT;hat++)(async()=>{
+    let hata=0;
+    while(nesil===kutuNesil){
+      try{
+        const r=await fetch(kutuAdresi(kod,hat),{cache:'no-store'});
+        if(!r.ok){await r.text().catch(()=>{});throw new Error('kutu '+r.status);}
+        const buf=await r.arrayBuffer();
+        hata=0;
+        if(nesil!==kutuNesil)break;
+        kutuMesaji(buf);   // beklemeden: çözme sırası yeniden sıralamayla düzelir
+      }catch(e){
+        hata++;await bekle(Math.min(1000*hata,10000));
+      }
     }
-  }
+  })();
 }
 
 async function kutuMesaji(buf){
+  const k0=aktif&&aktif.tur==='role'?aktif:null;
   let m;
-  try{m=await cerceveCoz(buf,aktif&&aktif.tur==='role'?aktif.anahtar:null);}catch(e){console.warn('çözülemedi',e);return;}
+  try{m=await cerceveCoz(buf,k0?k0.anahtar:null);}catch(e){console.warn('çözülemedi',e);return;}
   const o=m.o;
   if(m.duz){
     if(o.t==='merhaba'){
@@ -372,49 +386,110 @@ async function kutuMesaji(buf){
     }
     return;
   }
-  if(!aktif||aktif.tur!=='role')return;
-  if(typeof o.s==='number'){if(o.s<=aktif.gelenSon)return;aktif.gelenSon=o.s;}
-  if(o.t==='yokla')return;
-  if(o.t==='kapat'){aktif.karsiKapatti();return;}
-  veriGeldi(o,aktif);
+  const k=aktif;
+  if(!k||k!==k0||typeof o.s!=='number')return;
+  // Tekrarları at, sırayla işle
+  if(o.s<=k.gelenSon||k.bekleyenler.has(o.s))return;
+  k.bekleyenler.set(o.s,o);
+  while(k.bekleyenler.has(k.gelenSon+1)){
+    const x=k.bekleyenler.get(k.gelenSon+1);k.bekleyenler.delete(k.gelenSon+1);k.gelenSon++;
+    if(x.t==='yokla')continue;
+    if(x.t==='kapat'){k.karsiKapatti();return;}
+    veriGeldi(x,k);
+  }
 }
 
 // ---------- Liste arayüzü ----------
-function satirEkle(ad,alt){
+function satirEkle(ad,alt,iptalEt){
   $('bos')?.remove();
   const li=document.createElement('li');
-  li.innerHTML='<div class="ust"><span class="ad"></span><span class="soluk durumY"></span></div><progress max="1" value="0"></progress><div class="soluk altY"></div>';
+  li.innerHTML='<div class="ust"><span class="ad"></span><span class="sag"><span class="soluk durumY"></span><button class="iptal" title="İptal" aria-label="İptal">✕</button></span></div><progress max="1" value="0"></progress><div class="soluk altY"></div>';
   li.querySelector('.ad').textContent=ad;li.querySelector('.altY').textContent=alt;
+  const btn=li.querySelector('.iptal');
+  if(iptalEt)btn.onclick=iptalEt;else btn.remove();
   $('liste').prepend(li);
-  return {li,durum:li.querySelector('.durumY'),bar:li.querySelector('progress'),alt:li.querySelector('.altY')};
+  return {li,durum:li.querySelector('.durumY'),bar:li.querySelector('progress'),alt:li.querySelector('.altY'),
+    bitir(){btn.remove();}};
 }
 
 // ---------- Gönderme ----------
-const kuyruk=[];let gonderiliyor=false;
-function dosyalariEkle(liste){for(const f of liste){kuyruk.push({f,ui:satirEkle('⬆️ '+f.name,boyut(f.size)+' · sırada')});}kuyrukIsle();}
+const kuyruk=[], gidenler=new Map();let gonderiliyor=false;
+
+function zipAdi(){const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return `Aktar_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.zip`;}
+
+async function zipYap(dosyalar){
+  const girdi={}, adlar=new Set();
+  for(const f of dosyalar){
+    let ad=f.name||'dosya', n=1;
+    const nokta=ad.lastIndexOf('.'), kok=nokta>0?ad.slice(0,nokta):ad, uz=nokta>0?ad.slice(nokta):'';
+    while(adlar.has(ad))ad=`${kok} (${n++})${uz}`;
+    adlar.add(ad);
+    girdi[ad]=[new Uint8Array(await f.arrayBuffer()),{level:0,mtime:f.lastModified||Date.now()}];
+  }
+  return new File([fflate.zipSync(girdi)],zipAdi(),{type:'application/zip'});
+}
+
+function kuyrugaEkle(oge){
+  oge.id=kimlik();oge.iptal=false;
+  oge.ui=satirEkle(oge.baslik,oge.alt,()=>ogeIptal(oge,true));
+  gidenler.set(oge.id,oge);kuyruk.push(oge);
+}
+function ogeIptal(oge,benden){
+  if(oge.iptal||oge.bitti)return;
+  oge.iptal=true;
+  oge.ui.durum.textContent=benden?'İptal edildi':'Karşı taraf iptal etti';oge.ui.bitir();
+  const i=kuyruk.indexOf(oge);if(i>=0)kuyruk.splice(i,1);
+  if(benden&&oge.basladi&&aktif)aktif.gonder({t:'iptal',id:oge.id}).catch(()=>{});
+}
+
+function dosyalariEkle(liste){
+  const dosyalar=[...liste];
+  if(!dosyalar.length)return;
+  if(dosyalar.length===1){
+    const f=dosyalar[0];
+    kuyrugaEkle({baslik:'⬆️ '+f.name,alt:boyut(f.size)+' · sırada',hazirla:async()=>f});
+  }else{
+    const top=dosyalar.reduce((a,f)=>a+f.size,0);
+    kuyrugaEkle({baslik:'📦 '+dosyalar.length+' dosya (ZIP)',alt:boyut(top)+' · sırada',hazirla:()=>zipYap(dosyalar)});
+  }
+  kuyrukIsle();
+}
 
 async function kuyrukIsle(){
   if(gonderiliyor)return;gonderiliyor=true;
   while(kuyruk.length&&aktif){
-    const k=aktif;
-    const {f,ui}=kuyruk.shift();const id=kimlik();
-    let gonderilen=0;const bas=performance.now();
+    const k=aktif, oge=kuyruk.shift(), {ui,id}=oge;
+    const ucus=new Set();
     try{
+      ui.durum.textContent='Hazırlanıyor…';
+      const f=await oge.hazirla();
+      if(oge.iptal)continue;
+      if(oge.baslik.startsWith('📦')){ui.li.querySelector('.ad').textContent='📦 '+f.name;}
+      ui.durum.textContent='Gönderiliyor';
+      oge.basladi=true;
       await k.gonder({t:'bas',id,ad:f.name,boyut:f.size,tur:f.type});
-      while(gonderilen<f.size){
-        if(aktif!==k)throw new Error('kapandı');
-        const parca=await f.slice(gonderilen,gonderilen+k.parca).arrayBuffer();
-        await k.gonder({t:'p',id,v:parca});
-        gonderilen+=parca.byteLength;
-        ui.bar.value=gonderilen/f.size;
-        const hiz=gonderilen/((performance.now()-bas)/1000);
-        ui.alt.textContent=boyut(gonderilen)+' / '+boyut(f.size)+' · '+boyut(hiz)+'/s';
+      let okunan=0,giden=0;const bas=performance.now();
+      const goster=()=>{ui.bar.value=f.size?giden/f.size:1;
+        ui.alt.textContent=boyut(giden)+' / '+boyut(f.size)+' · '+boyut(giden/((performance.now()-bas)/1000))+'/s';};
+      while(okunan<f.size){
+        if(oge.iptal)break;
+        if(aktif!==k)throw new Error('bağlantı koptu');
+        const parca=await f.slice(okunan,okunan+k.parca).arrayBuffer();
+        okunan+=parca.byteLength;
+        const p=k.gonder({t:'p',id,v:parca}).then(()=>{giden+=parca.byteLength;goster();});
+        ucus.add(p);p.then(()=>ucus.delete(p),()=>ucus.delete(p));
+        if(ucus.size>=(k.esZamanli||1))await Promise.race(ucus);
       }
+      await Promise.all(ucus);
+      if(oge.iptal)continue;
       await k.gonder({t:'son',id});
-      ui.bar.value=1;ui.durum.textContent='Gönderildi ✓';
-    }catch(e){ui.durum.textContent='Yarım kaldı';ui.alt.textContent+=' · '+(e&&e.message||'hata');}
+      oge.bitti=true;ui.bar.value=1;ui.durum.textContent='Gönderildi ✓';ui.bitir();
+    }catch(e){
+      if(!oge.iptal){ui.durum.textContent='Yarım kaldı';ui.alt.textContent+=' · '+(e&&e.message||'hata');ui.bitir();}
+    }
   }
-  kuyruk.forEach(k=>k.ui.durum.textContent='Gönderilemedi');kuyruk.length=0;
+  kuyruk.forEach(o=>{o.ui.durum.textContent='Gönderilemedi';o.ui.bitir();});kuyruk.length=0;
   gonderiliyor=false;
 }
 
@@ -432,13 +507,25 @@ $('metinBtn').onclick=async()=>{
 
 // ---------- Alma ----------
 const gelenler=new Map();
+function gelenIptal(g,benden){
+  if(g.bitti)return;
+  g.bitti=true;g.parcalar=null;
+  g.ui.durum.textContent=benden?'İptal edildi':'Gönderen iptal etti';g.ui.bitir();
+  if(benden&&aktif)aktif.gonder({t:'iptal',id:g.id}).catch(()=>{});
+}
 function veriGeldi(d,k){
   if(!d||typeof d!=='object')return;
   if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');return;}
   if(d.t==='metin'){metinSatiri('⬇️ Gelen metin',String(d.v2??d.v));bildir('Metin geldi');return;}
+  if(d.t==='iptal'){
+    const giden=gidenler.get(d.id);if(giden){ogeIptal(giden,false);return;}
+    const g=gelenler.get(d.id);if(g)gelenIptal(g,false);
+    return;
+  }
   if(d.t==='bas'){
-    const ui=satirEkle('⬇️ '+d.ad,boyut(d.boyut)+' · alınıyor');
-    gelenler.set(d.id,{ad:d.ad,boyut:d.boyut,tur:d.tur||'application/octet-stream',parcalar:[],alinan:0,ui,bas:performance.now(),bitti:false});
+    const g={id:d.id,ad:d.ad,boyut:d.boyut,tur:d.tur||'application/octet-stream',parcalar:[],alinan:0,bas:performance.now(),bitti:false};
+    g.ui=satirEkle('⬇️ '+d.ad,boyut(d.boyut)+' · alınıyor',()=>gelenIptal(g,true));
+    gelenler.set(d.id,g);
     return;
   }
   const g=gelenler.get(d.id);if(!g||g.bitti)return;
@@ -448,7 +535,7 @@ function veriGeldi(d,k){
     const hiz=g.alinan/((performance.now()-g.bas)/1000);
     g.ui.alt.textContent=boyut(g.alinan)+' / '+boyut(g.boyut)+' · '+boyut(hiz)+'/s';
   }else if(d.t==='son'){
-    g.bitti=true;
+    g.bitti=true;g.ui.bitir();
     const blob=new Blob(g.parcalar,{type:g.tur});g.parcalar=null;
     const url=URL.createObjectURL(blob);
     g.ui.bar.value=1;g.ui.durum.textContent='Alındı ✓';g.ui.alt.textContent=boyut(blob.size);
