@@ -1,0 +1,11 @@
+const fs=require('fs'),ResEdit=require('resedit');
+const exe=process.argv[2],ico=process.argv[3];
+const e=ResEdit.NtExecutable.from(fs.readFileSync(exe));
+const r=ResEdit.NtExecutableResource.from(e);
+const icon=ResEdit.Data.IconFile.from(fs.readFileSync(ico));
+const grp=ResEdit.Resource.IconGroupEntry.fromEntries(r.entries);
+ResEdit.Resource.IconGroupEntry.replaceIconsForResource(r.entries,grp[0].id,grp[0].lang,icon.icons.map(i=>i.data));
+const v=ResEdit.Resource.VersionInfo.fromEntries(r.entries)[0];
+v.setStringValues({lang:1033,codepage:1200},{ProductName:'Aktar',FileDescription:'Aktar',CompanyName:'Mehmet Karadeniz',LegalCopyright:'Mehmet Karadeniz, 2026-2027',ProductVersion:'1.1.0',FileVersion:'1.1.0'});
+v.setFileVersion(1,1,0,0);v.setProductVersion(1,1,0,0);v.outputToResourceEntries(r.entries);
+r.outputResource(e);fs.writeFileSync(exe,Buffer.from(e.generate()));console.log('ikon tamam');

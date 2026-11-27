@@ -1,0 +1,45 @@
+{
+  "name": "aktar",
+  "productName": "Aktar",
+  "version": "1.1.0",
+  "description": "Telefon ile PC arasında dosya gönder/al",
+  "author": "Mehmet Karadeniz, 2026-2027",
+  "main": "main.js",
+  "build": {
+    "appId": "tr.mehmetkaradeniz.aktar",
+    "productName": "Aktar",
+    "copyright": "Mehmet Karadeniz, 2026-2027",
+    "files": [
+      "main.js",
+      "index.html",
+      "manifest.json",
+      "lib/**",
+      "icons/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icons/aktar.ico",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Aktar.exe",
+      "unpackDirName": "Aktar"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "devDependencies": {
+    "electron": "22.3.27",
+    "electron-builder": "^24",
+    "@electron/packager": "^18",
+    "resedit": "^2"
+  }
+}
