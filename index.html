@@ -109,10 +109,11 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 <script src="./lib/peerjs.min.js"></script>
 <script src="./lib/qrcode.js"></script>
 <script>
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
-const ROLE_PARCA = 1024 * 1024;     // rölede parça boyutu
+const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
+const ROLE_DENEME = 4;              // başarısız parça kaç kez yeniden denensin
 const TAMPON_SINIRI = 4 * 1024 * 1024;
 const P2P_BEKLEME = 12000;          // doğrudan bağlantı için bekleme süresi
 const ROLE_SUNUCU = 'https://ppng.io/';
@@ -278,8 +279,9 @@ async function kutuyaGonder(kod,govde,sure){
   try{
     const r=await fetch(kutuAdresi(kod),{method:'POST',body:govde,signal:ac.signal});
     const t=await r.text();
-    if(!r.ok)throw new Error('röle '+r.status+' '+t.slice(0,80));
-  }finally{clearTimeout(z);}
+    if(!r.ok)throw new Error('aktarıcı '+r.status+' '+t.replace(/\s+/g,' ').slice(0,80));
+  }catch(e){if(e.name==='AbortError')throw new Error('zaman aşımı');throw e;}
+  finally{clearTimeout(z);}
 }
 const duzCerceve=o=>new Blob([new Uint8Array([0]),JSON.stringify(o)]);
 
@@ -287,13 +289,19 @@ const duzCerceve=o=>new Blob([new Uint8Array([0]),JSON.stringify(o)]);
 let roleBekleyen=null; // {kod, cift, coz, red}
 
 function roleNesnesi(karsi,anahtar){
-  let sira=Promise.resolve(), acik=true, sonGonderim=Date.now();
-  const k={tur:'role',karsi,parca:ROLE_PARCA,anahtar,
-    gonder(o,sure=120000){
+  let sira=Promise.resolve(), acik=true, sonGonderim=Date.now(), siraNo=0;
+  const k={tur:'role',karsi,parca:ROLE_PARCA,anahtar,gelenSon:0,
+    gonder(o,sure=60000){
       const p=sira.then(async()=>{
-        if(!acik)throw new Error('kapalı');
-        await kutuyaGonder(karsi,await cerceveSifrele(o,anahtar),sure);
-        sonGonderim=Date.now();
+        if(!acik)throw new Error('bağlantı kapalı');
+        // Sıra numarası: yeniden denemede aynı parça iki kez gelirse alıcı atlar
+        const govde=await cerceveSifrele({...o,s:++siraNo},anahtar);
+        let sonHata;
+        for(let d=1;d<=ROLE_DENEME;d++){
+          try{await kutuyaGonder(karsi,govde,sure);sonGonderim=Date.now();return;}
+          catch(e){sonHata=e;console.warn('röle deneme '+d,e);if(!acik)break;await bekle(1500*d);}
+        }
+        throw sonHata||new Error('gönderilemedi');
       });
       sira=p.catch(()=>{});
       p.catch(()=>{if(acik){acik=false;clearInterval(nabiz);baglantiBitti(k);}});
@@ -365,6 +373,7 @@ async function kutuMesaji(buf){
     return;
   }
   if(!aktif||aktif.tur!=='role')return;
+  if(typeof o.s==='number'){if(o.s<=aktif.gelenSon)return;aktif.gelenSon=o.s;}
   if(o.t==='yokla')return;
   if(o.t==='kapat'){aktif.karsiKapatti();return;}
   veriGeldi(o,aktif);
@@ -403,7 +412,7 @@ async function kuyrukIsle(){
       }
       await k.gonder({t:'son',id});
       ui.bar.value=1;ui.durum.textContent='Gönderildi ✓';
-    }catch{ui.durum.textContent='Yarım kaldı';}
+    }catch(e){ui.durum.textContent='Yarım kaldı';ui.alt.textContent+=' · '+(e&&e.message||'hata');}
   }
   kuyruk.forEach(k=>k.ui.durum.textContent='Gönderilemedi');kuyruk.length=0;
   gonderiliyor=false;
