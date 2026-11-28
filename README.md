@@ -1,6 +1,6 @@
 # Aktar
 
-Telefon ile bilgisayar arasında dosya ve metin gönderip almak için küçük bir web uygulaması. İki cihazın aynı Wi-Fi'de olması veya Bluetooth gerekmez; internet yeterli.
+Telefon ile bilgisayar arasında dosya ve metin gönderip almak için küçük bir web uygulaması. İki cihazın aynı Wi-Fi'de olması veya Bluetooth gerekmez; internet yeterli. Aynı ağdaysanız masaüstü sürümüyle internetsiz, çok daha hızlı aktarım da yapılır.
 
 Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz arasında kurulur ve şifrelidir (DTLS).
 
@@ -14,6 +14,22 @@ Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz aras
 6. Süren bir aktarım, satırdaki **✕** ile iki taraftan da iptal edilebilir.
 
 Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** ile değiştirilebilir. Son bağlanılan kod da hatırlanır.
+
+## Aynı ağda hızlı aktarım (Windows masaüstü sürümü)
+
+PC ile telefon aynı Wi-Fi'deyse ya da PC telefonun hotspot'una bağlıysa dosyalar internete çıkmadan doğrudan gider. Ağın internet bağlantısı olması gerekmez, hotspot'ta mobil kota harcanmaz.
+
+1. PC'de `Aktar.exe`'yi açın. **📶 Aynı ağda hızlı aktarım** kartında bir QR kod ve adres (`http://192.168.x.x:8765/?k=…`) görünür.
+2. Telefonda QR'ı okutun. Sayfa doğrudan PC'den açılır ve kendiliğinden bağlanır. Adresi elle de yazabilirsiniz; sayfa açılınca PC'deki 6 haneli kodu girmek yeterli.
+3. Gönderme, alma, ZIP ve iptal normal sürümdeki gibi çalışır. Durum satırında "(yerel ağ)" yazar.
+
+Bilinmesi gerekenler:
+- Windows güvenlik duvarı ilk açılışta sorarsa **Özel ağlar**'a izin verin.
+- Birden fazla ağ kartı varsa **Başka ağ adresi** ile diğer adres seçilir.
+- Bu mod şifresizdir (sayfa `http` ile açıldığı için tarayıcı şifrelemeye izin vermez), bu yüzden yerel bağlantıda **uzaktan kontrol kapalıdır**. Güvenmediğiniz ağlarda kartı kapatın veya internet üzerinden bağlanın.
+- Kod yanlış girilirse aynı cihaz 5 denemeden sonra 10 dakika engellenir. Aynı anda tek telefon bağlanabilir.
+- Okul Wi-Fi'si cihazları birbirinden yalıtıyorsa (istemci yalıtımı) telefon PC'ye ulaşamaz. O durumda PC'yi telefonun hotspot'una bağlayın ya da normal internet modunu kullanın.
+- Telefon ekranı kapanırsa aktarım yarıda kalabilir. Yerel sayfada ekranı açık tutma desteği yoktur (tarayıcı yalnızca `https`'te izin verir).
 
 ## Uzaktan kontrol (Windows masaüstü sürümü)
 

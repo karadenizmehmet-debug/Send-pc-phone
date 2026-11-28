@@ -1,0 +1,7 @@
+node_modules/
+paket/
+dist/
+masaustu/index.html
+masaustu/manifest.json
+masaustu/lib/
+masaustu/icons/

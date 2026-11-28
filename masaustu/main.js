@@ -5,6 +5,7 @@ const fs = require('fs');
 
 const TEST = !!process.env.AKTAR_TEST;
 let girdi = null;
+const yerel = require('./yerel');
 if (process.platform === 'win32') {
   try { girdi = require('./girdi'); } catch (e) { console.error('Girdi modülü yüklenemedi:', e); }
 }
@@ -112,6 +113,16 @@ ipcMain.on('oturum', (e, acik, kim) => {
   if (acik) afisAc(kim); else afisKapat();
 });
 
+// Yerel ağ aktarımı: yalnızca ana pencere açıp kapatabilir
+ipcMain.handle('yerel-ac', async (e, ac) => {
+  if (!pencere || e.sender !== pencere.webContents) return null;
+  try {
+    if (ac) return await yerel.baslat();
+    yerel.durdur();
+    return yerel.bilgi();
+  } catch (err) { return { acik: false, hata: String(err && err.code || err), adresler: [] }; }
+});
+
 ipcMain.on('afis-bitir', () => { if (pencere) pencere.webContents.send('bitir'); afisKapat(); });
 
 ipcMain.on('one', (e, acik) => {
@@ -148,5 +159,5 @@ app.whenReady().then(() => {
   if (gizliBasla) tepsiKur(true);
 });
 
-app.on('before-quit', () => { cikiliyor = true; });
+app.on('before-quit', () => { cikiliyor = true; yerel.durdur(); });
 app.on('window-all-closed', () => app.quit());

@@ -102,6 +102,17 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
     </div>
   </section>
 
+  <section class="kart gizli ayar" id="yerelKart">
+    <h2>📶 Aynı ağda hızlı aktarım</h2>
+    <label><input type="checkbox" id="yerelAc"> Yerel ağ aktarımını aç</label>
+    <div id="yerelDetay">
+      <div id="yerelQr"></div>
+      <div class="satir"><input id="yerelAdres" readonly aria-label="Yerel adres"><button class="btn ikincil" id="yerelKopya">Kopyala</button></div>
+      <div class="satir" style="margin-top:8px"><button class="btn ikincil gizli" id="yerelDiger">Başka ağ adresi</button></div>
+      <p class="soluk" id="yerelNot" style="margin:8px 0 0"></p>
+    </div>
+  </section>
+
   <section class="kart" id="baglanKart">
     <h2>Başka cihaza bağlan</h2>
     <div class="satir">
@@ -182,7 +193,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -207,7 +218,7 @@ let bildirimZaman;
 function bildir(m){const b=$('bildirim');b.textContent=m;b.classList.add('goster');clearTimeout(bildirimZaman);bildirimZaman=setTimeout(()=>b.classList.remove('goster'),2200);}
 async function kopyala(m,mesaj){try{await navigator.clipboard.writeText(m);bildir(mesaj);}catch{prompt('Kopyala:',m);}}
 const YAYIN_ADRESI='https://karadenizmehmet-debug.github.io/Send-pc-phone/';
-function uygulamaAdresi(){return location.protocol.startsWith('http')?location.origin+location.pathname:YAYIN_ADRESI;}
+function uygulamaAdresi(){return location.protocol.startsWith('http')&&!yerelSayfa?location.origin+location.pathname:YAYIN_ADRESI;}
 $('paylasBtn').onclick=async()=>{
   const veri={title:'Aktar',text:'Telefon ile PC arasında dosya gönder',url:uygulamaAdresi()};
   if(navigator.share){try{await navigator.share(veri);}catch{}}else kopyala(veri.url,'Bağlantı kopyalandı');
@@ -225,14 +236,16 @@ const b64coz=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 // ---------- Ortak bağlantı katmanı ----------
 // aktif: {tur:'p2p'|'role', karsi, parca, gonder(obj):Promise, kapat()}
 let peer=null, aktif=null, baglaniyor=false;
+let yerelSayfa=false;   // sayfa PC'deki Aktar'dan (http://IP:PORT) açıldıysa true: yalnızca yerel ağ kullanılır
 let benimKod = localStorage.getItem('aktarKod') || rastgeleKod();
 
+function etiket(k){return k.tur==='role'?' (aktarıcı üzerinden)':k.tur==='yerel'?' (yerel ağ)':'';}
 function bagliOldu(k){
   aktif=k;baglaniyor=false;
-  durum('Bağlı: '+k.karsi+(k.tur==='role'?' (aktarıcı üzerinden)':''),'bagli');
+  durum('Bağlı: '+k.karsi+etiket(k),'bagli');
   $('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
   $('baglanBtn').disabled=false;
-  bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':'Bağlantı kuruldu');
+  bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':k.tur==='yerel'?'Bağlandı (yerel ağ)':'Bağlantı kuruldu');
   karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
   ekranAcikTut(true);
 }
@@ -241,7 +254,7 @@ function baglantiBitti(k){
   aktif=null;
   ukDurdur(false);ukIzleyiciKapat(false);karsiYetenek=null;ukBtnGuncelle();
   durum('Bağlantı kapandı — hazır','bekliyor');
-  $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');$('kodKart').classList.remove('gizli');
+  $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');if(!yerelSayfa)$('kodKart').classList.remove('gizli');
   gelenler.forEach(g=>{if(!g.bitti){g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';g.ui.bitir();}});
   ekranAcikTut(false);
 }
@@ -260,7 +273,7 @@ async function ekranAcikTut(ac){
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ekranIstegi)ekranAcikTut(true);});
 
 // ---------- PeerJS (doğrudan bağlantı) ----------
-function qrCiz(metin){const q=qrcode(0,'M');q.addData(metin);q.make();$('qr').innerHTML=q.createImgTag(5,0);}
+function qrCiz(metin,hedef='qr'){const q=qrcode(0,'M');q.addData(metin);q.make();$(hedef).innerHTML=q.createImgTag(5,0);}
 
 // Open Relay (Metered) ortak TURN sunucusu: 80/443 ve TLS üzerinden çalışır, kurum ağlarından geçer.
 // Kimlik bilgisi, Metered'ın herkese açık paylaştığı "static auth" sırrıyla zaman damgalı üretilir.
@@ -280,6 +293,7 @@ async function peerBaslat(){
   if(peer){peer.destroy();}
   durum('Sunucuya bağlanıyor…','bekliyor');
   $('benimKod').textContent=benimKod;
+  yerelKodBildir();yerelGoster();
   let ice;try{ice=await iceSunuculari();}catch(e){console.warn('ice',e);}
   peer=new Peer(ON_EK+benimKod,{debug:1,...(ice?{config:{iceServers:ice}}:{})});
   peer.on('open',()=>{
@@ -297,7 +311,9 @@ async function peerBaslat(){
   peer.on('error',e=>{
     if(e.type==='unavailable-id'){benimKod=rastgeleKod();peerBaslat();return;}
     if(e.type==='peer-unavailable'){baglaniyor=false;durum('Kod bulunamadı — diğer cihazda sayfa açık mı?','hata');$('baglanBtn').disabled=false;return;}
-    if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');setTimeout(peerBaslat,4000);return;}
+    if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){
+      if(!aktif&&!baglaniyor){if(yerelHazir())durum('İnternet yok — yerel ağ hazır, bağlantı bekleniyor','bekliyor');else durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');}
+      setTimeout(peerBaslat,4000);return;}
     console.warn('peer hata',e.type);
   });
 }
@@ -327,6 +343,11 @@ function tamponBosalsin(c){
 function baglan(kod){
   kod=(kod||'').replace(/\D/g,'');
   if(kod.length!==6){bildir('6 haneli kodu gir');return;}
+  if(yerelSayfa){
+    if(aktif||baglaniyor)return;
+    baglaniyor=true;durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
+    localStorage.setItem('aktarSonKod',kod);yerelBaglan(kod);return;
+  }
   if(kod===benimKod){bildir('Bu, bu cihazın kendi kodu');return;}
   if(!peer||!peer.open){bildir('Önce sunucu bağlantısı bekleniyor');return;}
   if(aktif||baglaniyor)return;
@@ -345,6 +366,139 @@ function baglan(kod){
 function otomatikBaglan(){
   const k=new URLSearchParams(location.search).get('k');
   if(k&&!aktif){history.replaceState(null,'',location.pathname);$('kodGir').value=k;baglan(k);}
+}
+
+// ---------- Yerel ağ (aynı Wi-Fi/hotspot: internet gerekmez) ----------
+// PC'deki Aktar sunucu açar; telefon http://IP:PORT sayfasını oradan yükleyip WebSocket ile bağlanır.
+// Çerçeve: [uzunluk 4B][JSON başlık][yük]. Şifresizdir (sayfa http olduğu için tarayıcı şifrelemeye izin vermez),
+// bu yüzden yerel bağlantıda uzaktan kontrol kapalıdır.
+const YEREL_PARCA=256*1024, YEREL_TAMPON=4*1024*1024, YEREL_BEKLEME=8000;
+function yerelKodla(o){
+  const {v,...bas}=o, b=kodlayici.encode(JSON.stringify(bas)), yuk=v?new Uint8Array(v):null;
+  const ic=new Uint8Array(4+b.length+(yuk?yuk.length:0));
+  new DataView(ic.buffer).setUint32(0,b.length);ic.set(b,4);if(yuk)ic.set(yuk,4+b.length);
+  return ic;
+}
+function yerelCoz(buf){
+  const n=new DataView(buf).getUint32(0);
+  const o=JSON.parse(cozucu.decode(new Uint8Array(buf,4,n)));
+  if(buf.byteLength>4+n)o.v=buf.slice(4+n);
+  return o;
+}
+function yerelNesnesi(ws,karsi,kapat){
+  let sira=Promise.resolve();   // çerçeveler çağrı sırasıyla gitmeli: parçalarda sıra numarası yok
+  const yolla=async o=>{
+      if(ws.readyState!==1)throw new Error('kapalı');
+      if(ws.bufferedAmount>YEREL_TAMPON)await new Promise((coz,red)=>{
+        const t=setInterval(()=>{
+          if(ws.readyState!==1){clearInterval(t);red(new Error('kapalı'));}
+          else if(ws.bufferedAmount<YEREL_TAMPON/4){clearInterval(t);coz();}
+        },20);
+      });
+      ws.send(yerelKodla(o));
+  };
+  return {tur:'yerel',karsi,parca:YEREL_PARCA,esZamanli:2,
+    gonder(o){const p=sira.then(()=>yolla(o));sira=p.catch(()=>{});return p;},
+    kapat:kapat||(()=>{try{ws.close();}catch{}})};
+}
+
+// Telefon tarafı: sayfa PC'den geldiyse aynı adrese bağlan
+function yerelBaglan(kod){
+  const ws=new WebSocket('ws://'+location.host+'/ws?r=tel&kod='+kod);
+  ws.binaryType='arraybuffer';
+  let k=null;
+  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},YEREL_BEKLEME);
+  ws.onmessage=e=>{
+    if(typeof e.data==='string'){
+      let c;try{c=JSON.parse(e.data);}catch{return;}
+      if(c.ctl==='hazir'&&!k){clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC');bagliOldu(k);}
+      return;
+    }
+    if(!k)return;
+    try{veriGeldi(yerelCoz(e.data),k);}catch(err){console.warn('yerel çerçeve',err);}
+  };
+  ws.onclose=e=>{
+    clearTimeout(zaman);
+    if(k){baglantiBitti(k);return;}
+    baglaniyor=false;$('baglanBtn').disabled=false;
+    const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
+    durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
+  };
+}
+
+// PC tarafı: kendi sunucusuna (127.0.0.1) bağlanır, telefon gelince oturum açar
+let yerelAcik=masaustu0()&&localStorage.getItem('aktarYerel')!=='0';
+let yerelBilgi=null, yerelPc=null, yerelIdx=0;
+function masaustu0(){return !!window.aktarMasaustu;}
+function yerelHazir(){return !!(yerelBilgi&&yerelBilgi.acik&&yerelPc&&yerelPc.readyState===1);}
+function yerelKodBildir(){if(yerelPc&&yerelPc.readyState===1)yerelPc.send(JSON.stringify({ctl:'kod',kod:benimKod}));}
+
+function yerelPcBagla(){
+  if(!yerelAcik||!yerelBilgi||!yerelBilgi.acik||yerelPc)return;
+  const ws=new WebSocket('ws://127.0.0.1:'+yerelBilgi.port+'/ws?r=pc&j='+yerelBilgi.jeton);
+  ws.binaryType='arraybuffer';yerelPc=ws;
+  let k=null;
+  ws.onopen=()=>{yerelKodBildir();yerelGoster();};
+  ws.onmessage=e=>{
+    if(typeof e.data==='string'){
+      let c;try{c=JSON.parse(e.data);}catch{return;}
+      if(c.ctl==='bagli'){
+        if(aktif||baglaniyor){ws.send(JSON.stringify({ctl:'ret'}));return;}
+        ws.send(JSON.stringify({ctl:'kabul'}));
+        k=yerelNesnesi(ws,'Telefon',()=>ws.send(JSON.stringify({ctl:'kapat'})));
+        bagliOldu(k);
+      }else if(c.ctl==='koptu'&&k){const x=k;k=null;baglantiBitti(x);}
+      return;
+    }
+    if(!k)return;
+    try{veriGeldi(yerelCoz(e.data),k);}catch(err){console.warn('yerel çerçeve',err);}
+  };
+  ws.onclose=()=>{
+    if(yerelPc!==ws)return;
+    yerelPc=null;if(k){const x=k;k=null;baglantiBitti(x);}
+    yerelGoster();
+    if(yerelAcik)setTimeout(yerelPcBagla,2000);
+  };
+}
+
+async function yerelPcBaslat(){
+  if(!yerelAcik){yerelGoster();return;}
+  try{yerelBilgi=await window.aktarMasaustu.yerelAc(true);}catch{yerelBilgi=null;}
+  yerelPcBagla();yerelGoster();
+}
+
+function yerelAdresi(){
+  if(!yerelBilgi||!yerelBilgi.acik||!yerelBilgi.adresler.length)return null;
+  const a=yerelBilgi.adresler[yerelIdx%yerelBilgi.adresler.length];
+  return 'http://'+a.ip+':'+yerelBilgi.port+'/?k='+benimKod;
+}
+function yerelGoster(){
+  if(!masaustu0())return;
+  $('yerelKart').classList.remove('gizli');
+  $('yerelAc').checked=yerelAcik;
+  $('yerelDetay').classList.toggle('gizli',!yerelAcik);
+  if(!yerelAcik)return;
+  const ad=yerelAdresi(), n=yerelBilgi&&yerelBilgi.adresler?yerelBilgi.adresler.length:0;
+  $('yerelDiger').classList.toggle('gizli',n<2);
+  $('yerelAdres').value=ad||'';
+  $('yerelQr').innerHTML='';
+  if(ad)qrCiz(ad,'yerelQr');
+  $('yerelNot').textContent=!yerelBilgi?'Başlatılıyor…'
+    :!yerelBilgi.acik?'Yerel sunucu açılamadı ('+(yerelBilgi.hata||'bilinmeyen hata')+').'
+    :!n?'Ağ bağlantısı bulunamadı. PC ile telefon aynı Wi-Fi\'de ya da telefonun hotspot\'unda olmalı.'
+    :'Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Yerel ağda uzaktan kontrol kapalıdır.';
+}
+
+// Sayfa PC'deki Aktar'dan mı geldi?
+async function yerelSayfaMi(){
+  if(location.protocol!=='http:'||window.aktarMasaustu)return false;
+  try{const r=await fetch('./yerel.json',{cache:'no-store'});return (await r.json()).aktar===1;}catch{return false;}
+}
+function yerelSayfaKur(){
+  yerelSayfa=true;
+  $('kodKart').classList.add('gizli');
+  durum('Yerel ağ — PC\'deki kodu gir','bekliyor');
+  otomatikBaglan();
 }
 
 // ---------- Aktarıcı (Piping Server, uçtan uca şifreli) ----------
@@ -697,7 +851,7 @@ function ukKaydet(){
   if(aktif)yetenekGonder(aktif);
 }
 function ukKullanilabilir(){return !!masaustu&&ukAyar.izin&&(ukAyar.mod==='onay'||!!ukAyar.ozet);}
-function yetenekGonder(k){if(masaustu)k.gonder({t:'yetenek',uk:ukKullanilabilir(),mod:ukAyar.mod}).catch(()=>{});}
+function yetenekGonder(k){if(masaustu)k.gonder({t:'yetenek',uk:k.tur!=='yerel'&&ukKullanilabilir(),mod:ukAyar.mod}).catch(()=>{});}
 
 async function sifreOzet(sifre,tuz){
   const a=await crypto.subtle.importKey('raw',kodlayici.encode(sifre),'PBKDF2',false,['deriveBits']);
@@ -725,6 +879,7 @@ function modalAc({baslik,metin,sifre=false,evet='Tamam',hayir='Vazgeç',sure=0})
 // --- Kontrol edilen taraf (masaüstü) ---
 async function ukIstekGeldi(d,k){
   const red=n=>k.gonder({t:'uk-red',neden:n}).catch(()=>{});
+  if(k.tur==='yerel')return red('Yerel ağ bağlantısında uzaktan kontrol kapalı.');
   if(!ukKullanilabilir())return red('Bu PC\'de uzaktan kontrol kapalı.');
   if(ukOturum)return red('Bu PC zaten kontrol ediliyor.');
   if(ukAyar.mod==='sifre'){
@@ -764,7 +919,7 @@ function ukDurdur(karsiyaBildir){
   o.akis.getTracks().forEach(t=>t.stop());
   o.ack&&o.ack();
   masaustu.oturum(false);
-  if(aktif===o.k){durum('Bağlı: '+o.k.karsi+(o.k.tur==='role'?' (aktarıcı üzerinden)':''),'bagli');
+  if(aktif===o.k){durum('Bağlı: '+o.k.karsi+etiket(o.k),'bagli');
     if(karsiyaBildir)o.k.gonder({t:'uk-bitir'}).catch(()=>{});}
   bildir('Uzaktan kontrol bitti');
 }
@@ -1028,7 +1183,25 @@ if(masaustu){
 }
 $('ukBtn').onclick=ukIstegiBaslat;
 
-peerBaslat();
+if(masaustu){
+  $('yerelAc').onchange=async e=>{
+    yerelAcik=e.target.checked;localStorage.setItem('aktarYerel',yerelAcik?'1':'0');
+    if(yerelAcik){await yerelPcBaslat();}
+    else{
+      const w=yerelPc;yerelPc=null;if(w)try{w.close();}catch{}
+      try{yerelBilgi=await masaustu.yerelAc(false);}catch{}
+      yerelGoster();
+    }
+  };
+  $('yerelKopya').onclick=()=>{const a=yerelAdresi();if(a)kopyala(a,'Adres kopyalandı');};
+  $('yerelDiger').onclick=()=>{yerelIdx++;yerelGoster();};
+}
+
+(async()=>{
+  if(await yerelSayfaMi()){yerelSayfaKur();return;}
+  peerBaslat();
+  if(masaustu)yerelPcBaslat();
+})();
 
 // ---------- Service worker ----------
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
