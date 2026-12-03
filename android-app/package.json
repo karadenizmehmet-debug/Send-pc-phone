@@ -1,13 +1,14 @@
 {
   "name": "aktar-apk",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
-  "description": "Aktar Android uygulaması (Capacitor sarmalayıcı) — Mehmet Karadeniz, 2026-2027",
+  "description": "Aktar Android uygulamas\u0131 (Capacitor sarmalay\u0131c\u0131) \u2014 Mehmet Karadeniz, 2026-2027",
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/cli": "^6.2.0",
     "@capacitor/core": "^6.2.0",
     "@capacitor/filesystem": "^6.0.0",
-    "@capacitor/share": "^6.0.0"
+    "@capacitor/share": "^6.0.0",
+    "@capacitor/browser": "^6.0.0"
   }
 }

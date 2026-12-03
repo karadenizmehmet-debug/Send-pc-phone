@@ -47,6 +47,9 @@ progress{width:100%;height:8px;accent-color:var(--ana)}
 .iptal:hover{color:var(--hata);border-color:var(--hata)}
 .liste a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .metin{white-space:pre-wrap;word-break:break-word;background:var(--bg);padding:8px;border-radius:8px}
+button,.btn,#birak{-webkit-tap-highlight-color:transparent;transition:transform .08s,filter .08s,opacity .15s;user-select:none}
+button:active:not(:disabled),.btn:active:not(:disabled),#birak:active{transform:scale(.94);filter:brightness(.8)}
+body.native footer,body.native #qr,body.native #linkBtn,body.native #qrNot{display:none}
 footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 #bildirim{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 #bildirim.goster{opacity:1}
@@ -103,26 +106,11 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
     <h2>Bu cihazın kodu</h2>
     <div class="kod" id="benimKod">------</div>
     <div id="qr"></div>
-    <p class="soluk">Diğer cihazda bu kodu gir ya da QR kodu telefon kamerasıyla okut.</p>
+    <p class="soluk" id="qrNot">Diğer cihazda bu kodu gir ya da QR'ı okut. Aynı ağdaysanız doğrudan, değilseniz internetten bağlanır.</p>
     <div class="satir">
       <button class="btn ikincil" id="linkBtn">Bağlantıyı kopyala</button>
+      <button class="btn ikincil gizli" id="yerelDiger">Başka ağ</button>
       <button class="btn ikincil" id="yeniKodBtn">Yeni kod</button>
-    </div>
-  </section>
-
-  <section class="kart gizli ayar" id="yerelKart">
-    <h2>📶 Aynı ağda hızlı aktarım</h2>
-    <label><input type="checkbox" id="yerelAc"> Yerel ağ aktarımını aç</label>
-    <div id="yerelDetay">
-      <div class="satir" id="yerelModlar" style="margin:8px 0">
-        <button class="btn ikincil" data-mod="0">Yerel</button>
-        <button class="btn ikincil" data-mod="1">🔒 Şifreli</button>
-        <button class="btn ikincil" data-mod="2">🌐 İnternet</button>
-      </div>
-      <div id="yerelQr"></div>
-      <div class="satir"><input id="yerelAdres" readonly aria-label="Adres"><button class="btn ikincil" id="yerelKopya">Kopyala</button></div>
-      <div class="satir" style="margin-top:8px"><button class="btn ikincil gizli" id="yerelDiger">Başka ağ adresi</button></div>
-      <p class="soluk" id="yerelNot" style="margin:8px 0 0"></p>
     </div>
   </section>
 
@@ -210,7 +198,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.8.0';
+const APP_VERSION='1.9.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -235,6 +223,8 @@ let bildirimZaman;
 function bildir(m){const b=$('bildirim');b.textContent=m;b.classList.add('goster');clearTimeout(bildirimZaman);bildirimZaman=setTimeout(()=>b.classList.remove('goster'),2200);}
 async function kopyala(m,mesaj){try{await navigator.clipboard.writeText(m);bildir(mesaj);}catch{prompt('Kopyala:',m);}}
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());   // Android APK (Capacitor)
+document.addEventListener('click',e=>{if(e.target.closest('button,.btn,#birak')&&navigator.vibrate)navigator.vibrate(12);},true);
+if(NATIVE)document.body.classList.add('native');
 const YAYIN_ADRESI='https://karadenizmehmet-debug.github.io/Send-pc-phone/';
 function uygulamaAdresi(){return location.protocol.startsWith('http')&&!yerelSayfa&&!NATIVE?location.origin+location.pathname:YAYIN_ADRESI;}
 $('paylasBtn').onclick=async()=>{
@@ -366,11 +356,15 @@ function baglan(kod){
     baglaniyor=true;durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
     localStorage.setItem('aktarSonKod',kod);yerelBaglan(kod);return;
   }
+  if(NATIVE&&!lanAtla&&!aktif&&!baglaniyor){
+    const a=(localStorage.getItem('aktarYerelAdres')||'').split('|');
+    if(a[0]){baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;localStorage.setItem('aktarSonKod',kod);yerelBaglan(kod,a[0],a[1]||'');return;}
+  }
   if(kod===benimKod){bildir('Bu, bu cihazın kendi kodu');return;}
   if(!peer||!peer.open){bildir('Önce sunucu bağlantısı bekleniyor');return;}
   if(aktif||baglaniyor)return;
   baglaniyor=true;
-  durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
+  durum(NATIVE?'İnternetten bağlanılıyor…':'Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
   localStorage.setItem('aktarSonKod',kod);
   let acildi=false;
   const c=p2pKur(peer.connect(ON_EK+kod,{reliable:true}),()=>{acildi=true;});
@@ -421,13 +415,15 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
 }
 
 // Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
+let lanAtla=false;
 function yerelBaglan(kod,host=location.host,yedek=''){
-  const duz=NATIVE;   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
+  const duz=NATIVE;
+  const donus=NATIVE&&!yerelSayfa;   // APK: yerel ağda bulunamazsa internete geç   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
   const sifreli=duz||(yedek?true:location.protocol==='https:');
   const ws=new WebSocket((duz||!sifreli?'ws://':'wss://')+host+'/ws?r=tel&kod='+kod+(duz?'&sc=1':''));
   ws.binaryType='arraybuffer';
   let k=null;
-  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek?6000:YEREL_BEKLEME);
+  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek||donus?3500:YEREL_BEKLEME);
   ws.onmessage=e=>{
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
@@ -445,6 +441,7 @@ function yerelBaglan(kod,host=location.host,yedek=''){
     if(k){baglantiBitti(k);return;}
     // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
     if(yedek&&!e.reason&&!NATIVE){location.href=yedek;return;}
+    if(donus&&e.reason!=='mesgul'&&e.reason!=='kilit'){baglaniyor=false;lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}return;}
     baglaniyor=false;$('baglanBtn').disabled=false;
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
     durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
@@ -452,7 +449,7 @@ function yerelBaglan(kod,host=location.host,yedek=''){
 }
 
 // PC tarafı: kendi sunucusuna (127.0.0.1) bağlanır, telefon gelince oturum açar
-let yerelAcik=masaustu0()&&localStorage.getItem('aktarYerel')!=='0';
+let yerelAcik=masaustu0();
 let yerelBilgi=null, yerelPc=null, yerelIdx=0, yerelMod=0;
 function masaustu0(){return !!window.aktarMasaustu;}
 function yerelHazir(){return !!(yerelBilgi&&yerelBilgi.acik&&yerelPc&&yerelPc.readyState===1);}
@@ -504,29 +501,12 @@ function yerelGuvenliAdresi(){
 }
 function yerelGoster(){
   if(!masaustu0())return;
-  $('yerelKart').classList.remove('gizli');
-  $('yerelAc').checked=yerelAcik;
-  $('yerelDetay').classList.toggle('gizli',!yerelAcik);
-  $('qr').classList.toggle('gizli',yerelAcik);   // ekranda tek QR: kamera ikisi arasında kararsız kalmasın
-  if(!yerelAcik)return;
   const n=yerelBilgi&&yerelBilgi.adresler?yerelBilgi.adresler.length:0;
-  const mod=n?yerelMod:2;   // ağ yoksa yalnızca internet QR'ı anlamlı
-  document.querySelectorAll('#yerelModlar button').forEach(b=>{b.classList.toggle('ikincil',+b.dataset.mod!==mod);b.disabled=!n&&+b.dataset.mod!==2;});
-  $('yerelDiger').classList.toggle('gizli',n<2||mod===2);
-  const ad=mod===0?yerelAdresi():mod===1?yerelGuvenliAdresi():uygulamaAdresi()+'?k='+benimKod;
-  $('yerelAdres').value=ad||'';
-  $('yerelQr').innerHTML='';
-  if(ad)qrCiz(ad,'yerelQr');
-  const notlar=['Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Bu bağlantı şifresizdir: uzaktan kontrol kapalı.',
-    'Uzaktan kontrol için. Telefon bir kez "güvenli değil" uyarısı verir: Gelişmiş › Devam et.',
-    'Telefon ile PC farklı ağlardaysa. İkisinde de internet gerekir.'];
-  $('yerelNot').textContent=!yerelBilgi?'Başlatılıyor…'
-    :!yerelBilgi.acik?'Yerel sunucu açılamadı ('+(yerelBilgi.hata||'bilinmeyen hata')+').'
-    :!n&&mod!==2?'Ağ bağlantısı bulunamadı.'
-    :mod===1&&!ad?'Şifreli bağlantı açılamadı.'
-    :!n?'Yerel ağ bulunamadı: PC ile telefon aynı Wi-Fi\'de ya da telefonun hotspot\'unda olmalı. Şimdilik internet QR\'ı gösteriliyor.'
-    :notlar[mod];
+  const ad=(yerelAcik&&yerelAdresi())||uygulamaAdresi()+'?k='+benimKod;   // tek QR: yerel ağ varsa yerel adres (telefon bulamazsa internete geçer)
+  $('yerelDiger').classList.toggle('gizli',n<2);
+  qrCiz(ad,'qr');linkHedef=ad;
 }
+let linkHedef='';
 
 // Sayfa PC'deki Aktar'dan mı geldi?
 async function yerelSayfaMi(){
@@ -594,7 +574,7 @@ function qrSonuc(metin){
   const yerel=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname);
   if(!yerel||(!NATIVE&&u.origin===location.origin)){baglan(k);return true;}
   if(aktif||baglaniyor)return true;
-  baglaniyor=true;durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
+  baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;
   localStorage.setItem('aktarSonKod',k);
   if(NATIVE)yerelBaglan(k,u.protocol==='https:'?u.hostname+':'+(+u.port-1):u.host);   // APK: şifreli QR'da da düz porta (https portunun bir eksiği) bağlan
   else if(u.protocol==='https:'&&location.protocol==='https:')yerelBaglan(k,u.host,u.href);
@@ -1024,7 +1004,7 @@ $('baglanBtn').onclick=()=>baglan($('kodGir').value);
 $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.value);});
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
 $('kopBtn').onclick=()=>{localStorage.removeItem('aktarYerelOturum');if(aktif)aktif.kapat();};
-$('linkBtn').onclick=()=>kopyala(uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
+$('linkBtn').onclick=()=>kopyala(linkHedef||uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
 $('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;benimKod=rastgeleKod();peerBaslat();};
 window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
 
@@ -1388,17 +1368,6 @@ if(masaustu){
 $('ukBtn').onclick=ukIstegiBaslat;
 
 if(masaustu){
-  $('yerelAc').onchange=async e=>{
-    yerelAcik=e.target.checked;localStorage.setItem('aktarYerel',yerelAcik?'1':'0');
-    if(yerelAcik){await yerelPcBaslat();}
-    else{
-      const w=yerelPc;yerelPc=null;if(w)try{w.close();}catch{}
-      try{yerelBilgi=await masaustu.yerelAc(false);}catch{}
-      yerelGoster();
-    }
-  };
-  $('yerelKopya').onclick=()=>{const a=$('yerelAdres').value;if(a)kopyala(a,'Adres kopyalandı');};
-  document.querySelectorAll('#yerelModlar button').forEach(b=>b.onclick=()=>{yerelMod=+b.dataset.mod;yerelGoster();});
   $('yerelDiger').onclick=()=>{yerelIdx++;yerelGoster();};
 }
 
@@ -1409,6 +1378,24 @@ if(masaustu){
 })();
 
 // ---------- Service worker ----------
+// ---------- APK: yeni sürüm denetimi ----------
+let sonDenetim=0;
+async function guncellemeBak(){
+  if(!NATIVE||Date.now()-sonDenetim<30*60*1000)return;
+  sonDenetim=Date.now();
+  try{
+    const j=await (await fetch('https://api.github.com/repos/karadenizmehmet-debug/Send-pc-phone/releases/tags/apk',{cache:'no-store'})).json();
+    const v=((j.name||'').match(/\d+(\.\d+)+/)||[])[0], a=j.assets&&j.assets[0];
+    const say=x=>x.split('.').map(Number);
+    const yeni=v&&a&&say(v).some((n,i)=>n!==say(APP_VERSION)[i]&&(n>(say(APP_VERSION)[i]||0))&&say(v).slice(0,i).every((m,k)=>m===say(APP_VERSION)[k]));
+    if(!yeni)return;
+    $('guncelle').querySelector('span').textContent='Yeni sürüm '+v+' var';
+    const b=$('yenileBtn');b.textContent='Güncelle';
+    b.onclick=()=>Capacitor.Plugins.Browser.open({url:a.browser_download_url});
+    $('guncelle').style.display='flex';
+  }catch{}
+}
+if(NATIVE){guncellemeBak();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')guncellemeBak();});}
 if(NATIVE)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')[300,2500,6000].forEach(t=>setTimeout(yerelYenidenBaglan,t));});
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !NATIVE){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
