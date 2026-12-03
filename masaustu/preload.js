@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('aktarMasaustu', {
   one: (acik) => ipcRenderer.send('one', !!acik),
   ayar: (o) => ipcRenderer.send('ayar', o),
   yerelAc: (acik) => ipcRenderer.invoke('yerel-ac', !!acik),
+  dosyaAc: (yol, klasor) => ipcRenderer.invoke('dosya-ac', String(yol), !!klasor),
+  indirildiDinle: (cb) => ipcRenderer.on('indirildi', (_e, o) => cb({ yol: String(o && o.yol || '') })),
   bitirIstendi: (cb) => ipcRenderer.on('bitir', () => cb()),
   afisBitir: () => ipcRenderer.send('afis-bitir')
 });

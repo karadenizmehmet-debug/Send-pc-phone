@@ -113,6 +113,16 @@ ipcMain.on('oturum', (e, acik, kim) => {
   if (acik) afisAc(kim); else afisKapat();
 });
 
+// Alınan dosyayı aç / klasörde göster: yalnızca bu uygulamanın kaydettiği yollar; çalıştırılabilir türler açılmaz
+const kaydedilen = new Set();
+const TEHLIKELI = /\.(exe|bat|cmd|com|scr|msi|msp|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|jar|reg|dll|cpl|pif|lnk|url|appx|msix|iso|chm|inf|scf|docm|xlsm|pptm)$/i;
+ipcMain.handle('dosya-ac', async (e, yol, klasor) => {
+  if (!pencere || e.sender !== pencere.webContents || !kaydedilen.has(yol)) return false;
+  if (klasor) { shell.showItemInFolder(yol); return true; }
+  if (TEHLIKELI.test(yol)) return false;
+  return (await shell.openPath(yol)) === '';
+});
+
 // Yerel ağ aktarımı: yalnızca ana pencere açıp kapatabilir
 ipcMain.handle('yerel-ac', async (e, ac) => {
   if (!pencere || e.sender !== pencere.webContents) return null;
@@ -151,6 +161,8 @@ app.whenReady().then(() => {
     while (fs.existsSync(hedef)) hedef = path.join(klasor, `${kok} (${n++})${uzanti}`);
     item.setSavePath(hedef);
     item.once('done', (_, durum) => {
+      if (durum === 'completed') kaydedilen.add(hedef);
+      if (durum === 'completed' && pencere) pencere.webContents.send('indirildi', { yol: hedef });
       if (durum === 'completed' && pencere) pencere.webContents.executeJavaScript(
         `bildir(${JSON.stringify('İndirilenler klasörüne kaydedildi')})`).catch(() => {});
     });
