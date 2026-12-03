@@ -19,8 +19,8 @@ Cihaz kodu tarayıcıda saklanır, her açılışta aynı kalır. **Yeni kod** i
 
 PC ile telefon aynı Wi-Fi'deyse ya da PC telefonun hotspot'una bağlıysa dosyalar internete çıkmadan doğrudan gider. Ağın internet bağlantısı olması gerekmez, hotspot'ta mobil kota harcanmaz.
 
-1. PC'de `Aktar.exe`'yi açın. **📶 Aynı ağda hızlı aktarım** kartında bir QR kod ve adres (`http://192.168.x.x:8765/?k=…`) görünür.
-2. Telefonda QR'ı okutun. Sayfa doğrudan PC'den açılır ve kendiliğinden bağlanır. Adresi elle de yazabilirsiniz; sayfa açılınca PC'deki 6 haneli kodu girmek yeterli.
+1. PC'de `Aktar.exe`'yi açın. **📶 Aynı ağda hızlı aktarım** kartında tek bir QR ve adres görünür. Üstteki düğmelerle QR değişir: **Yerel** (`http://192.168.x.x:8765/?k=…`), **🔒 Şifreli** (uzaktan kontrol için) ve **🌐 İnternet**.
+2. Telefonda uygulamadaki **📷 QR okut** düğmesiyle (https sayfada çalışır) ya da telefonun kamerasıyla QR'ı okutun. Uygulama içinden okutulan şifreli QR, sayfadan çıkmadan bağlanır; olmazsa sayfa PC'nin adresine gider. Adresi elle de yazabilirsiniz; sayfa açılınca PC'deki 6 haneli kodu girmek yeterli.
 3. Gönderme, alma, ZIP ve iptal normal sürümdeki gibi çalışır. Durum satırında "(yerel ağ)" yazar.
 
 Bilinmesi gerekenler:
@@ -29,6 +29,7 @@ Bilinmesi gerekenler:
 - Normal QR (`http`) şifresizdir, bu yüzden o bağlantıda **uzaktan kontrol kapalıdır**. Uzaktan kontrol için kartın altındaki **🔒 şifreli bağlantı** QR'ını okutun: kendinden imzalı sertifika kullanır, telefon bir kez "güvenli değil" uyarısı verir (**Gelişmiş › Devam et**). Sertifikayı doğrulayamadığınız için bu bağlantıyı da yalnızca tanıdığınız ağlarda kullanın.
 - Kod yanlış girilirse aynı cihaz 5 denemeden sonra 10 dakika engellenir. Aynı anda tek telefon bağlanabilir.
 - Okul Wi-Fi'si cihazları birbirinden yalıtıyorsa (istemci yalıtımı) telefon PC'ye ulaşamaz. O durumda PC'yi telefonun hotspot'una bağlayın ya da normal internet modunu kullanın.
+- Telefon ekranı kapanınca bağlantı kopar; PC en geç ~12 saniyede bunu fark eder. Telefona dönünce bağlantı kendiliğinden yeniden kurulur (**Bağlantıyı kes** ile kestiyseniz kurulmaz). Aynı telefon geri gelince eski oturumun yerini alır.
 - Telefon ekranı kapanırsa aktarım yarıda kalabilir. Yerel sayfada ekranı açık tutma desteği yoktur (tarayıcı yalnızca `https`'te izin verir).
 
 ## Uzaktan kontrol (Windows masaüstü sürümü)
@@ -66,7 +67,7 @@ Güncellemek için yeni ZIP'teki `Kur.bat`'ı tekrar çalıştırın. Kaldırmak
 index.html       Uygulama (HTML/CSS/JS tek dosya)
 sw.js            Service worker (çevrimdışı önbellek, güncelleme)
 manifest.json    PWA bilgileri
-lib/             PeerJS 1.5.5, qrcode-generator, fflate (ZIP) — yerel kopya
+lib/             PeerJS 1.5.5, qrcode-generator, fflate (ZIP), jsQR (QR okuma) — yerel kopya
 icons/           Uygulama simgeleri
 ```
 

@@ -14,6 +14,7 @@ const { WebSocketServer } = require('ws');
 const ILK_PORT = 8765, PORT_SAYISI = 11;
 const TAMPON_UST = 8 * 1024 * 1024, TAMPON_ALT = 2 * 1024 * 1024;
 const KILIT_SURE = 10 * 60 * 1000, KILIT_DENEME = 5;
+const NABIZ_MS = 6000;   // ölü bağlantı (kilitlenen telefon) en geç ~12 sn içinde düşer
 
 const TURLER = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -23,7 +24,7 @@ const TURLER = {
 const IZINLI = /^\/(index\.html|manifest\.json|lib\/[\w.-]+\.js|icons\/[\w.-]+\.(png|ico))$/;
 
 const jeton = crypto.randomBytes(16).toString('hex');   // yalnızca PC penceresi bilir
-let sunucu = null, guvenli = null, wss = null, port = 0, guvenliPort = 0;
+let sunucu = null, guvenli = null, wss = null, port = 0, guvenliPort = 0, nabiz = null;
 let pc = null, kod = '', tel = null;
 const hatalar = new Map();   // ip -> {n, kilit}
 
@@ -93,8 +94,13 @@ function telBagla(ws, ip, gelenKod, sifreli) {
     kapat(ws, 4001, 'kod');
     return;
   }
-  if (tel) { kapat(ws, 4003, 'mesgul'); return; }
+  if (tel) {
+    if (tel._ip !== ip) { kapat(ws, 4003, 'mesgul'); return; }
+    // Aynı cihaz geri geldi (ekran kilidi vb.): eski oturum ölmüştür, yerine geç
+    const eski = tel; tel = null; kapat(eski, 4006, 'yeni'); yaz(pc, { ctl: 'koptu' });
+  }
   hatalar.delete(ip);
+  ws._ip = ip;
   tel = ws;
   ws.on('message', (veri, ikili) => { if (ikili) aktar(ws, pc, veri); });   // metin çerçeveleri yok sayılır
   ws.on('close', () => { if (tel === ws) { tel = null; yaz(pc, { ctl: 'koptu' }); } });
@@ -135,6 +141,8 @@ function yukselt(req, soket, kafa) {
   const ip = temizIp(req.socket.remoteAddress);
   wss.handleUpgrade(req, soket, kafa, (ws) => {
     ws.on('error', () => {});
+    ws._canli = true;
+    ws.on('pong', () => { ws._canli = true; });
     if (u.searchParams.get('r') === 'pc') {
       if (yerelMi(req.socket.remoteAddress) && u.searchParams.get('j') === jeton) pcBagla(ws);
       else kapat(ws, 4002, 'yetki');
@@ -151,6 +159,14 @@ async function baslat(dizin) {
   if (!s) { try { s = await dinle(0); } catch (e) { throw son || e; } }
   sunucu = s; port = s.address().port;
   wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+  nabiz = setInterval(() => {
+    if (!wss) return;
+    wss.clients.forEach((c) => {
+      if (c._canli === false) { c.terminate(); return; }
+      c._canli = false;
+      try { c.ping(); } catch (e) { /* kapanıyor */ }
+    });
+  }, NABIZ_MS);
   sunucu.on('upgrade', yukselt);
   sunucu.on('error', () => {});
   // Şifreli (https/wss) ikinci kapı: uzaktan kontrol yalnızca buradan açılır. Açılamazsa http çalışmaya devam eder.
@@ -165,6 +181,7 @@ async function baslat(dizin) {
 }
 
 function durdur() {
+  if (nabiz) { clearInterval(nabiz); nabiz = null; }
   if (wss) { wss.clients.forEach((c) => kapat(c, 1001, 'kapandi')); wss.close(); wss = null; }
   if (sunucu) { sunucu.close(); sunucu = null; }
   if (guvenli) { guvenli.close(); guvenli = null; }

@@ -52,6 +52,8 @@ footer{text-align:center;padding:14px;color:var(--soluk);font-size:.8rem}
 #bildirim.goster{opacity:1}
 /* ---------- Uzaktan kontrol ---------- */
 #ukBtn{width:100%;margin-top:10px}
+#qrEkran{position:fixed;inset:0;background:#000;z-index:36;display:flex;flex-direction:column}
+#qrVideo{flex:1;min-height:0;width:100%;object-fit:cover}
 #onizleme{position:fixed;inset:0;background:#000;z-index:35;display:flex;flex-direction:column}
 #onizlemeIcerik{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:8px}
 #onizlemeIcerik img,#onizlemeIcerik video{max-width:100%;max-height:100%}
@@ -112,14 +114,14 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
     <h2>📶 Aynı ağda hızlı aktarım</h2>
     <label><input type="checkbox" id="yerelAc"> Yerel ağ aktarımını aç</label>
     <div id="yerelDetay">
-      <div id="yerelQr"></div>
-      <div class="satir"><input id="yerelAdres" readonly aria-label="Yerel adres"><button class="btn ikincil" id="yerelKopya">Kopyala</button></div>
-      <div class="satir" style="margin-top:8px"><button class="btn ikincil gizli" id="yerelDiger">Başka ağ adresi</button></div>
-      <div id="yerelGuvenli" class="gizli">
-        <p class="soluk" style="margin:14px 0 4px"><b>🔒 Uzaktan kontrol için şifreli bağlantı</b><br>Telefon bir kez "güvenli değil" uyarısı verir: <b>Gelişmiş › Devam et</b>.</p>
-        <div id="yerelQr2"></div>
-        <div class="satir"><input id="yerelAdres2" readonly aria-label="Şifreli yerel adres"><button class="btn ikincil" id="yerelKopya2">Kopyala</button></div>
+      <div class="satir" id="yerelModlar" style="margin:8px 0">
+        <button class="btn ikincil" data-mod="0">Yerel</button>
+        <button class="btn ikincil" data-mod="1">🔒 Şifreli</button>
+        <button class="btn ikincil" data-mod="2">🌐 İnternet</button>
       </div>
+      <div id="yerelQr"></div>
+      <div class="satir"><input id="yerelAdres" readonly aria-label="Adres"><button class="btn ikincil" id="yerelKopya">Kopyala</button></div>
+      <div class="satir" style="margin-top:8px"><button class="btn ikincil gizli" id="yerelDiger">Başka ağ adresi</button></div>
       <p class="soluk" id="yerelNot" style="margin:8px 0 0"></p>
     </div>
   </section>
@@ -130,6 +132,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
       <input class="kodgir" id="kodGir" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="off">
       <button class="btn" id="baglanBtn">Bağlan</button>
     </div>
+    <div class="satir" style="margin-top:8px"><button class="btn ikincil" id="qrOkutBtn">📷 QR okut</button></div>
   </section>
 
   <section class="kart gizli" id="gonderKart">
@@ -193,6 +196,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
   </div>
   <div id="ukAlan"><img id="ukGoruntu" alt="" draggable="false"><div id="ukMesaj">Bekleniyor…</div></div>
 </div>
+<div id="qrEkran" class="gizli"><div class="ukArac"><span>PC ekranındaki QR'ı okut</span><button id="qrKapatBtn" class="kirmizi">Kapat</button></div><video id="qrVideo" playsinline muted></video></div>
 <div id="onizleme" class="gizli"><div class="ukArac"><span id="onizlemeAd"></span><button id="onizlemeKapat" class="kirmizi">Kapat</button></div><div id="onizlemeIcerik"></div></div>
 <div id="modal" class="gizli"><div class="kutu">
   <h3 id="modalBaslik"></h3><div id="modalMetin"></div>
@@ -206,7 +210,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -415,17 +419,20 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
     kapat:kapat||(()=>{try{ws.close();}catch{}})};
 }
 
-// Telefon tarafı: sayfa PC'den geldiyse aynı adrese bağlan
-function yerelBaglan(kod){
-  const sifreli=location.protocol==='https:';
-  const ws=new WebSocket((sifreli?'wss://':'ws://')+location.host+'/ws?r=tel&kod='+kod);
+// Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
+function yerelBaglan(kod,host=location.host,yedek=''){
+  const sifreli=yedek?true:location.protocol==='https:';
+  const ws=new WebSocket((sifreli?'wss://':'ws://')+host+'/ws?r=tel&kod='+kod);
   ws.binaryType='arraybuffer';
   let k=null;
-  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},YEREL_BEKLEME);
+  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek?6000:YEREL_BEKLEME);
   ws.onmessage=e=>{
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
-      if(c.ctl==='hazir'&&!k){clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);bagliOldu(k);}
+      if(c.ctl==='hazir'&&!k){
+        clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);
+        localStorage.setItem('aktarYerelOturum','1');bagliOldu(k);
+      }
       return;
     }
     if(!k)return;
@@ -434,6 +441,8 @@ function yerelBaglan(kod){
   ws.onclose=e=>{
     clearTimeout(zaman);
     if(k){baglantiBitti(k);return;}
+    // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
+    if(yedek&&!e.reason){location.href=yedek;return;}
     baglaniyor=false;$('baglanBtn').disabled=false;
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
     durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
@@ -442,7 +451,7 @@ function yerelBaglan(kod){
 
 // PC tarafı: kendi sunucusuna (127.0.0.1) bağlanır, telefon gelince oturum açar
 let yerelAcik=masaustu0()&&localStorage.getItem('aktarYerel')!=='0';
-let yerelBilgi=null, yerelPc=null, yerelIdx=0;
+let yerelBilgi=null, yerelPc=null, yerelIdx=0, yerelMod=0;
 function masaustu0(){return !!window.aktarMasaustu;}
 function yerelHazir(){return !!(yerelBilgi&&yerelBilgi.acik&&yerelPc&&yerelPc.readyState===1);}
 function yerelKodBildir(){if(yerelPc&&yerelPc.readyState===1)yerelPc.send(JSON.stringify({ctl:'kod',kod:benimKod}));}
@@ -496,20 +505,25 @@ function yerelGoster(){
   $('yerelKart').classList.remove('gizli');
   $('yerelAc').checked=yerelAcik;
   $('yerelDetay').classList.toggle('gizli',!yerelAcik);
+  $('qr').classList.toggle('gizli',yerelAcik);   // ekranda tek QR: kamera ikisi arasında kararsız kalmasın
   if(!yerelAcik)return;
-  const ad=yerelAdresi(), n=yerelBilgi&&yerelBilgi.adresler?yerelBilgi.adresler.length:0;
-  $('yerelDiger').classList.toggle('gizli',n<2);
+  const n=yerelBilgi&&yerelBilgi.adresler?yerelBilgi.adresler.length:0;
+  const mod=n?yerelMod:2;   // ağ yoksa yalnızca internet QR'ı anlamlı
+  document.querySelectorAll('#yerelModlar button').forEach(b=>{b.classList.toggle('ikincil',+b.dataset.mod!==mod);b.disabled=!n&&+b.dataset.mod!==2;});
+  $('yerelDiger').classList.toggle('gizli',n<2||mod===2);
+  const ad=mod===0?yerelAdresi():mod===1?yerelGuvenliAdresi():uygulamaAdresi()+'?k='+benimKod;
   $('yerelAdres').value=ad||'';
   $('yerelQr').innerHTML='';
   if(ad)qrCiz(ad,'yerelQr');
-  const ad2=yerelGuvenliAdresi();
-  $('yerelGuvenli').classList.toggle('gizli',!ad2);
-  $('yerelAdres2').value=ad2||'';$('yerelQr2').innerHTML='';
-  if(ad2)qrCiz(ad2,'yerelQr2');
+  const notlar=['Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Bu bağlantı şifresizdir: uzaktan kontrol kapalı.',
+    'Uzaktan kontrol için. Telefon bir kez "güvenli değil" uyarısı verir: Gelişmiş › Devam et.',
+    'Telefon ile PC farklı ağlardaysa. İkisinde de internet gerekir.'];
   $('yerelNot').textContent=!yerelBilgi?'Başlatılıyor…'
     :!yerelBilgi.acik?'Yerel sunucu açılamadı ('+(yerelBilgi.hata||'bilinmeyen hata')+').'
-    :!n?'Ağ bağlantısı bulunamadı. PC ile telefon aynı Wi-Fi\'de ya da telefonun hotspot\'unda olmalı.'
-    :'Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Uzaktan kontrol yalnızca 🔒 şifreli bağlantıda açılır.';
+    :!n&&mod!==2?'Ağ bağlantısı bulunamadı.'
+    :mod===1&&!ad?'Şifreli bağlantı açılamadı.'
+    :!n?'Yerel ağ bulunamadı: PC ile telefon aynı Wi-Fi\'de ya da telefonun hotspot\'unda olmalı. Şimdilik internet QR\'ı gösteriliyor.'
+    :notlar[mod];
 }
 
 // Sayfa PC'deki Aktar'dan mı geldi?
@@ -517,12 +531,75 @@ async function yerelSayfaMi(){
   if(!/^https?:$/.test(location.protocol)||window.aktarMasaustu)return false;
   try{const r=await fetch('./yerel.json',{cache:'no-store'});return (await r.json()).aktar===1;}catch{return false;}
 }
+function yerelYenidenBaglan(){
+  if(!yerelSayfa||aktif||baglaniyor||localStorage.getItem('aktarYerelOturum')!=='1')return;
+  const k=localStorage.getItem('aktarSonKod');
+  if(k){durum('Yeniden bağlanılıyor…','bekliyor');baglan(k);}
+}
 function yerelSayfaKur(){
   yerelSayfa=true;
   $('kodKart').classList.add('gizli');
   durum('Yerel ağ — PC\'deki kodu gir','bekliyor');
   otomatikBaglan();
+  // Ekran kilidinden dönünce bağlantı koptuysa kendiliğinden yeniden bağlan
+  if(!new URLSearchParams(location.search).get('k'))yerelYenidenBaglan();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')yerelYenidenBaglan();});
 }
+
+// ---------- QR okuyucu (kamera yalnızca https sayfada açılır) ----------
+let qrAkim=null, qrDur=true, jsqrYuklendi=null;
+function qrKullanilabilir(){return window.isSecureContext&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);}
+function jsqrYukle(){
+  if(window.jsQR)return Promise.resolve();
+  return jsqrYuklendi||(jsqrYuklendi=new Promise((coz,red)=>{const e=document.createElement('script');e.src='./lib/jsqr.js';e.onload=coz;e.onerror=()=>red(new Error('jsQR'));document.head.appendChild(e);}));
+}
+async function qrBaslat(){
+  if(!qrKullanilabilir()){bildir('Kamera yalnızca https sayfada açılır. Uygulamayı GitHub adresinden aç');return;}
+  try{qrAkim=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});}
+  catch{bildir('Kamera izni verilmedi');return;}
+  const v=$('qrVideo');v.srcObject=qrAkim;try{await v.play();}catch{}
+  $('qrEkran').classList.remove('gizli');qrDur=false;
+  let det=null;
+  if('BarcodeDetector' in window){try{det=new BarcodeDetector({formats:['qr_code']});}catch{}}
+  if(!det){try{await jsqrYukle();}catch{qrKapat();bildir('QR okuyucu yüklenemedi');return;}}
+  const tuval=document.createElement('canvas'), c=tuval.getContext('2d',{willReadFrequently:true});
+  while(!qrDur){
+    let metin=null;
+    try{
+      if(det){const r=await det.detect(v);if(r.length)metin=r[0].rawValue;}
+      else if(v.videoWidth){
+        tuval.width=v.videoWidth;tuval.height=v.videoHeight;c.drawImage(v,0,0);
+        const d=c.getImageData(0,0,tuval.width,tuval.height), r=jsQR(d.data,d.width,d.height);
+        if(r)metin=r.data;
+      }
+    }catch{}
+    if(metin&&qrSonuc(metin))return;
+    await bekle(det?150:250);
+  }
+}
+function qrKapat(){
+  qrDur=true;
+  if(qrAkim)qrAkim.getTracks().forEach(t=>t.stop());
+  qrAkim=null;$('qrVideo').srcObject=null;$('qrEkran').classList.add('gizli');
+}
+// Okunan adres: internet QR'ı → normal bağlan; yerel adres → önce bu sayfanın içinde bağlan, olmazsa sayfayı o adrese götür
+function qrSonuc(metin){
+  let u;try{u=new URL(metin);}catch{return false;}
+  const k=(u.searchParams.get('k')||'').replace(/\D/g,'');
+  if(k.length!==6)return false;
+  qrKapat();$('kodGir').value=k;
+  const yerel=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname);
+  if(!yerel||u.origin===location.origin){baglan(k);return true;}
+  if(aktif||baglaniyor)return true;
+  baglaniyor=true;durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
+  localStorage.setItem('aktarSonKod',k);
+  if(u.protocol==='https:'&&location.protocol==='https:')yerelBaglan(k,u.host,u.href);
+  else location.href=u.href;
+  return true;
+}
+$('qrOkutBtn').onclick=qrBaslat;
+$('qrKapatBtn').onclick=qrKapat;
+$('qrOkutBtn').classList.toggle('gizli',!!window.aktarMasaustu||!qrKullanilabilir());
 
 // ---------- Aktarıcı (Piping Server, uçtan uca şifreli) ----------
 // Çerçeve: [0]+JSON (düz)  |  [1]+iv(12)+AES-GCM( [uzunluk 4B][JSON başlık][yük] )
@@ -905,7 +982,7 @@ function metinSatiri(baslik,m){
 $('baglanBtn').onclick=()=>baglan($('kodGir').value);
 $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.value);});
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
-$('kopBtn').onclick=()=>{if(aktif)aktif.kapat();};
+$('kopBtn').onclick=()=>{localStorage.removeItem('aktarYerelOturum');if(aktif)aktif.kapat();};
 $('linkBtn').onclick=()=>kopyala(uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
 $('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;benimKod=rastgeleKod();peerBaslat();};
 window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
@@ -1279,8 +1356,8 @@ if(masaustu){
       yerelGoster();
     }
   };
-  $('yerelKopya').onclick=()=>{const a=yerelAdresi();if(a)kopyala(a,'Adres kopyalandı');};
-  $('yerelKopya2').onclick=()=>{const a=yerelGuvenliAdresi();if(a)kopyala(a,'Adres kopyalandı');};
+  $('yerelKopya').onclick=()=>{const a=$('yerelAdres').value;if(a)kopyala(a,'Adres kopyalandı');};
+  document.querySelectorAll('#yerelModlar button').forEach(b=>b.onclick=()=>{yerelMod=+b.dataset.mod;yerelGoster();});
   $('yerelDiger').onclick=()=>{yerelIdx++;yerelGoster();};
 }
 
