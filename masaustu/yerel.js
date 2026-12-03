@@ -14,7 +14,7 @@ const { WebSocketServer } = require('ws');
 const ILK_PORT = 8765, PORT_SAYISI = 11;
 const TAMPON_UST = 8 * 1024 * 1024, TAMPON_ALT = 2 * 1024 * 1024;
 const KILIT_SURE = 10 * 60 * 1000, KILIT_DENEME = 5;
-const NABIZ_MS = 6000;   // ölü bağlantı (kilitlenen telefon) en geç ~12 sn içinde düşer
+const NABIZ_MS = 4000;   // ölü bağlantı (kilitlenen/ağdan çıkan telefon) en geç ~8 sn içinde düşer
 
 const TURLER = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -84,7 +84,7 @@ function pcBagla(ws) {
   });
 }
 
-function telBagla(ws, ip, gelenKod, sifreli) {
+function telBagla(ws, ip, gelenKod, sifreli, cihaz) {
   const h = hatalar.get(ip) || { n: 0, kilit: 0 };
   if (Date.now() < h.kilit) { kapat(ws, 4005, 'kilit'); return; }
   if (!pc || !kod) { kapat(ws, 4004, 'pc-yok'); return; }
@@ -95,19 +95,22 @@ function telBagla(ws, ip, gelenKod, sifreli) {
     return;
   }
   if (tel) {
-    if (tel._ip !== ip) { kapat(ws, 4003, 'mesgul'); return; }
+    // Aynı cihaz mı? Kimlik varsa ona bak (IP değişmiş olabilir), yoksa (eski sürüm) IP'ye bak
+    const ayni = cihaz && tel._cihaz ? cihaz === tel._cihaz : tel._ip === ip;
+    if (!ayni) { kapat(ws, 4003, 'mesgul'); return; }
     // Aynı cihaz geri geldi (ekran kilidi vb.): eski oturum ölmüştür, yerine geç
     const eski = tel; tel = null; kapat(eski, 4006, 'yeni'); yaz(pc, { ctl: 'koptu' });
   }
   hatalar.delete(ip);
   ws._ip = ip;
+  ws._cihaz = cihaz;
   tel = ws;
   ws.on('message', (veri, ikili) => {
     if (ikili) { aktar(ws, pc, veri); return; }
     if (String(veri).indexOf('"ping"') > 0) yaz(ws, { ctl: 'pong' });   // telefonun canlılık denetimi
   });
   ws.on('close', () => { if (tel === ws) { tel = null; yaz(pc, { ctl: 'koptu' }); } });
-  yaz(pc, { ctl: 'bagli', ip, guvenli: sifreli });
+  yaz(pc, { ctl: 'bagli', ip, guvenli: sifreli, cihaz });
 }
 
 function dinle(p, secenek) {
@@ -149,7 +152,7 @@ function yukselt(req, soket, kafa) {
     if (u.searchParams.get('r') === 'pc') {
       if (yerelMi(req.socket.remoteAddress) && u.searchParams.get('j') === jeton) pcBagla(ws);
       else kapat(ws, 4002, 'yetki');
-    } else telBagla(ws, ip, u.searchParams.get('kod') || '', !!req.socket.encrypted || u.searchParams.get('sc') === '1');
+    } else telBagla(ws, ip, u.searchParams.get('kod') || '', !!req.socket.encrypted || u.searchParams.get('sc') === '1', String(u.searchParams.get('c') || '').slice(0, 64));
   });
 }
 

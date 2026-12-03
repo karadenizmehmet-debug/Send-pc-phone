@@ -50,27 +50,60 @@ public class AgPlugin extends Plugin {
         call.resolve(r);
     }
 
-    // Uygulamanın yeni bağlantılarını Wi-Fi ağına yönlendir
+    private ConnectivityManager.NetworkCallback izleyici = null;
+
+    // Uygulamanın yeni bağlantılarını Wi-Fi ağına yönlendir. Wi-Fi giderse bağ kendiliğinden çözülür
+    // (yoksa uygulama kaybolan ağa bağlı kalır ve internetten de bağlanamaz).
     @PluginMethod
     public void wifiyeBagla(PluginCall call) {
-        boolean ok = false;
+        boolean ok = false, wifi = false;
         try {
             for (Network n : cm().getAllNetworks()) {
                 NetworkCapabilities nc = cm().getNetworkCapabilities(n);
                 if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    wifi = true;
                     ok = cm().bindProcessToNetwork(n);
+                    if (ok) izle(n);
                     break;
                 }
             }
+            if (!wifi) cm().bindProcessToNetwork(null);
         } catch (Exception e) { ok = false; }
         JSObject r = new JSObject();
         r.put("ok", ok);
+        r.put("wifi", wifi);
         call.resolve(r);
+    }
+
+    private void izle(final Network bagli) {
+        birak();
+        izleyici = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLost(Network n) {
+                if (n.equals(bagli)) {
+                    try { cm().bindProcessToNetwork(null); } catch (Exception e) { /* yok say */ }
+                    JSObject o = new JSObject();
+                    notifyListeners("wifiGitti", o);
+                }
+            }
+        };
+        try {
+            cm().registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), izleyici);
+        } catch (Exception e) { izleyici = null; }
+    }
+
+    private void birak() {
+        if (izleyici != null) {
+            try { cm().unregisterNetworkCallback(izleyici); } catch (Exception e) { /* yok say */ }
+            izleyici = null;
+        }
     }
 
     // Varsayılan ağa geri dön (internet bağlantısı için)
     @PluginMethod
     public void coz(PluginCall call) {
+        birak();
         try { cm().bindProcessToNetwork(null); } catch (Exception e) { /* yok say */ }
         call.resolve();
     }
