@@ -1,7 +1,7 @@
 {
   "name": "aktar",
   "productName": "Aktar",
-  "version": "1.10.3",
+  "version": "1.10.4",
   "description": "Telefon ile PC arasında dosya gönder/al",
   "author": "Mehmet Karadeniz, 2026-2027",
   "main": "main.js",

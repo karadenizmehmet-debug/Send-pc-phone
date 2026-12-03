@@ -199,7 +199,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.10.3';
+const APP_VERSION='1.10.4';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -249,7 +249,7 @@ let peer=null, aktif=null, baglaniyor=false;
 let yerelSayfa=false;   // sayfa PC'deki Aktar'dan (http://IP:PORT) açıldıysa true: yalnızca yerel ağ kullanılır
 let benimKod = localStorage.getItem('aktarKod') || rastgeleKod();
 
-function etiket(k){return k.tur==='yerel'?' · aynı ağ':' · internet';}
+function etiket(k){return k.tur==='yerel'||k.yerelYol?' · aynı ağ':' · internet';}
 function cihazEtiketi(k){return k.ad||k.karsi;}
 async function cihazAdi(){
   try{
@@ -346,6 +346,13 @@ function p2pKur(c,acilinca){
       kapat(){c.close();}};
     acilinca&&acilinca();
     bagliOldu(k);
+    // WebRTC aynı ağ içinden doğrudan geçiyorsa (iki uç da yerel adres) "aynı ağ" yaz
+    setTimeout(async()=>{try{
+      const st=await c.peerConnection.getStats();let cift=null;const ad=new Map();
+      st.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.nominated||r.selected))cift=r;if(r.type==='local-candidate'||r.type==='remote-candidate')ad.set(r.id,r);});
+      const l=cift&&ad.get(cift.localCandidateId),u=cift&&ad.get(cift.remoteCandidateId);
+      if(l&&u&&l.candidateType==='host'&&u.candidateType==='host'&&aktif===k){k.yerelYol=true;if($('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');}
+    }catch{}},1500);
   });
   c.on('data',d=>veriGeldi(d,k));
   const kapandi=()=>{if(k)baglantiBitti(k);};
@@ -1187,13 +1194,27 @@ async function ukDongu(o){
   const tuval=document.createElement('canvas'),kucuk=document.createElement('canvas');
   kucuk.width=48;kucuk.height=27;
   const kc=kucuk.getContext('2d',{willReadFrequently:true});
-  let onceki=null,son=0;
+  let onceki=null,son=0,siyah=0,bosBas=performance.now(),yedek=false;
   while(!o.durdu){
     const t0=performance.now(), vw=o.video.videoWidth, vh=o.video.videoHeight;
-    if(!vw){await bekle(100);continue;}
+    if(yedek){   // akış siyah/boş: ekranın anlık görüntüsünü ana süreçten al
+      const role=o.k.tur==='role';
+      let buf=null;try{buf=await masaustu.ekranKare(role?1280:1600,role?50:65);}catch{}
+      if(o.durdu)break;
+      if(!buf){await bekle(300);continue;}
+      const u=buf instanceof Uint8Array?buf:new Uint8Array(buf);
+      const n=++o.n, ackP=new Promise(r=>{o.ack=r;setTimeout(r,5000);});
+      try{await o.k.gonder({t:'uk-kare',n,v:u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength)});}catch{break;}
+      await ackP;o.ack=null;
+      const gecen=performance.now()-t0;if(gecen<120)await bekle(120-gecen);
+      continue;
+    }
+    if(!vw){if(performance.now()-bosBas>2500)yedek=true;await bekle(100);continue;}
     // Ekran değişmediyse kare gönderme (aktarıcıda veri tasarrufu)
     kc.drawImage(o.video,0,0,48,27);
     const px=kc.getImageData(0,0,48,27).data;
+    let enCok=0;for(let i=0;i<px.length;i+=4)enCok=Math.max(enCok,px[i],px[i+1],px[i+2]);
+    if(enCok<6){if(++siyah>=4){yedek=true;console.warn('ekran akışı siyah: yedek yakalamaya geçildi');continue;}}else siyah=0;   // tamamen siyah kare: ekran kartı akışı vermiyor
     let fark=Infinity;
     if(onceki){fark=0;for(let i=0;i<px.length;i+=4)fark+=Math.abs(px[i]-onceki[i])+Math.abs(px[i+1]-onceki[i+1])+Math.abs(px[i+2]-onceki[i+2]);}
     if(!o.zorla&&fark<150&&t0-son<2000){await bekle(120);continue;}
@@ -1405,7 +1426,7 @@ function ukMesaj(d,k){
   switch(d.t){
     case 'yetenek':karsiYetenek=d;ukBtnGuncelle();return true;
     case 'uk-istek':ukIstekGeldi(d,k);return true;
-    case 'uk-tamam':if(ukIzleyici)$('ukMesaj').textContent='Görüntü bekleniyor…';return true;
+    case 'uk-tamam':if(ukIzleyici){$('ukMesaj').textContent='Görüntü bekleniyor…';const z=ukIzleyici;setTimeout(()=>{if(ukIzleyici===z&&!z.url)$('ukMesaj').textContent='Görüntü gelmiyor. PC\'deki Aktar\'ı güncelle, bağlantıyı kesip yeniden dene.';},10000);}return true;
     case 'uk-red':ukIzleyiciKapat(false,d.neden||'Bağlantı reddedildi.');return true;
     case 'uk-bitir':ukDurdur(false);ukIzleyiciKapat(false);return true;
     case 'uk-ack':if(ukOturum&&ukOturum.k===k&&d.n===ukOturum.n&&ukOturum.ack)ukOturum.ack();return true;

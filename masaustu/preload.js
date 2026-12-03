@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('aktarMasaustu', {
+  ekranKare: (g, q) => ipcRenderer.invoke('ekran-kare', g, q),
   ekranKaynagi: () => ipcRenderer.invoke('ekran-kaynak'),
   girdi: (o) => ipcRenderer.send('girdi', o),
   oturum: (acik, kim) => ipcRenderer.send('oturum', !!acik, String(kim || '')),

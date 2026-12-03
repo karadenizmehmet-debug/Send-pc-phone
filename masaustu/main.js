@@ -95,6 +95,16 @@ ipcMain.handle('ekran-kaynak', async () => {
   return { id: k.id, w: Math.round(ana.size.width * ana.scaleFactor), h: Math.round(ana.size.height * ana.scaleFactor) };
 });
 
+// Yedek ekran yakalama: görüntü akışı siyah gelirse (bazı ekran kartlarında) ekranın anlık görüntüsü JPEG olarak alınır
+ipcMain.handle('ekran-kare', async (e, genislik, kalite) => {
+  const ana = screen.getPrimaryDisplay();
+  const w = Math.max(320, Math.min(1920, genislik | 0)), h = Math.round(w * ana.size.height / ana.size.width);
+  const kaynaklar = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: w, height: h } });
+  const k = kaynaklar.find(s => s.display_id === String(ana.id)) || kaynaklar[0];
+  if (!k || k.thumbnail.isEmpty()) return null;
+  return k.thumbnail.toJPEG(Math.max(30, Math.min(90, kalite | 0)));
+});
+
 ipcMain.on('girdi', (e, o) => {
   if (!pencere || e.sender !== pencere.webContents || !ukAcik || !o || typeof o !== 'object') return;
   let x = null, y = null;
