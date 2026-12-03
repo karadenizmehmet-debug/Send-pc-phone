@@ -84,3 +84,7 @@ Repo ayarlarında **Pages → Branch: main / (root)** seçin. Her sürümde `ind
 APK'nın farkı: uygulama içinde kamera ile QR okur, yerel ağa tarayıcı/sertifika sorunu olmadan bağlanır (uzaktan kontrol dahil), alınan dosyaları `Belgeler/Aktar` klasörüne kaydeder ve "Aç" ile başka uygulamada açar. Ekran kilidinden dönünce bağlantıyı kendiliğinden yeniler.
 
 © Mehmet Karadeniz, 2026-2027
+
+## Otomatik derleme
+
+`git push` ile hem APK hem Windows `Aktar.exe` GitHub Actions'ta derlenir ve **Releases** sayfasına konur: [`apk`](https://github.com/karadenizmehmet-debug/Send-pc-phone/releases/tag/apk) ve [`pc`](https://github.com/karadenizmehmet-debug/Send-pc-phone/releases/tag/pc). Uygulamalar açılışta yeni sürüm olup olmadığına bakar ve "Güncelle" düğmesi gösterir.

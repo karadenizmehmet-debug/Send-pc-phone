@@ -1,0 +1,41 @@
+name: Aktar PC (exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [index.html, lib/**, icons/**, manifest.json, masaustu/**, .github/workflows/pc.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  derle:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Derle
+        working-directory: masaustu
+        run: |
+          cp ../index.html ../manifest.json .
+          cp -r ../lib ../icons .
+          npm install --no-audit --no-fund
+          npx electron-packager . Aktar --platform=win32 --arch=x64 --electron-version=22.3.27 --out=paket --overwrite \
+            --asar.unpack='**/*.node' --ignore='^/paket' --ignore='^/dist' --ignore='/node_modules/koffi/(src|doc|vendor)' \
+            --ignore='/node_modules/koffi/build/koffi/(?!win32_x64)' --ignore='/node_modules/(electron|electron-builder|app-builder|@electron)'
+          node ikon.js paket/Aktar-win32-x64/Aktar.exe icons/aktar.ico package.json
+          npx electron-builder --win portable --x64 --prepackaged paket/Aktar-win32-x64 --publish never
+          cp dist/*.exe ../Aktar.exe
+      - name: Yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SURUM=$(grep -oP "APP_VERSION='\K[^']+" index.html)
+          gh release delete pc -y --cleanup-tag || true
+          gh release create pc Aktar.exe --target "$GITHUB_SHA" --title "Aktar PC $SURUM" \
+            --notes "Windows uygulaması $SURUM. Aktar.exe dosyasını indirip çalıştır (kurulum yok)."

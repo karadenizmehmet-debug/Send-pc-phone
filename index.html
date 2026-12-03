@@ -198,7 +198,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.9.0';
+const APP_VERSION='1.9.1';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -1381,21 +1381,22 @@ if(masaustu){
 // ---------- APK: yeni sürüm denetimi ----------
 let sonDenetim=0;
 async function guncellemeBak(){
-  if(!NATIVE||Date.now()-sonDenetim<30*60*1000)return;
+  const E=NATIVE?'apk':window.aktarMasaustu?'pc':null;
+  if(!E||Date.now()-sonDenetim<30*60*1000)return;
   sonDenetim=Date.now();
   try{
-    const j=await (await fetch('https://api.github.com/repos/karadenizmehmet-debug/Send-pc-phone/releases/tags/apk',{cache:'no-store'})).json();
+    const j=await (await fetch('https://api.github.com/repos/karadenizmehmet-debug/Send-pc-phone/releases/tags/'+E,{cache:'no-store'})).json();
     const v=((j.name||'').match(/\d+(\.\d+)+/)||[])[0], a=j.assets&&j.assets[0];
     const say=x=>x.split('.').map(Number);
     const yeni=v&&a&&say(v).some((n,i)=>n!==say(APP_VERSION)[i]&&(n>(say(APP_VERSION)[i]||0))&&say(v).slice(0,i).every((m,k)=>m===say(APP_VERSION)[k]));
     if(!yeni)return;
     $('guncelle').querySelector('span').textContent='Yeni sürüm '+v+' var';
     const b=$('yenileBtn');b.textContent='Güncelle';
-    b.onclick=()=>Capacitor.Plugins.Browser.open({url:a.browser_download_url});
+    b.onclick=()=>{if(NATIVE)Capacitor.Plugins.Browser.open({url:a.browser_download_url});else window.open(a.browser_download_url);};
     $('guncelle').style.display='flex';
   }catch{}
 }
-if(NATIVE){guncellemeBak();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')guncellemeBak();});}
+if(NATIVE||window.aktarMasaustu){guncellemeBak();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')guncellemeBak();});}
 if(NATIVE)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')[300,2500,6000].forEach(t=>setTimeout(yerelYenidenBaglan,t));});
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !NATIVE){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
