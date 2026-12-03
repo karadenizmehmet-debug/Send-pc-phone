@@ -210,7 +210,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.7.0';
+const APP_VERSION='1.8.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -234,8 +234,9 @@ $('temaBtn').onclick=()=>{tema=tema==='dark'?'light':'dark';localStorage.setItem
 let bildirimZaman;
 function bildir(m){const b=$('bildirim');b.textContent=m;b.classList.add('goster');clearTimeout(bildirimZaman);bildirimZaman=setTimeout(()=>b.classList.remove('goster'),2200);}
 async function kopyala(m,mesaj){try{await navigator.clipboard.writeText(m);bildir(mesaj);}catch{prompt('Kopyala:',m);}}
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());   // Android APK (Capacitor)
 const YAYIN_ADRESI='https://karadenizmehmet-debug.github.io/Send-pc-phone/';
-function uygulamaAdresi(){return location.protocol.startsWith('http')&&!yerelSayfa?location.origin+location.pathname:YAYIN_ADRESI;}
+function uygulamaAdresi(){return location.protocol.startsWith('http')&&!yerelSayfa&&!NATIVE?location.origin+location.pathname:YAYIN_ADRESI;}
 $('paylasBtn').onclick=async()=>{
   const veri={title:'Aktar',text:'Telefon ile PC arasında dosya gönder',url:uygulamaAdresi()};
   if(navigator.share){try{await navigator.share(veri);}catch{}}else kopyala(veri.url,'Bağlantı kopyalandı');
@@ -421,8 +422,9 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
 
 // Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
 function yerelBaglan(kod,host=location.host,yedek=''){
-  const sifreli=yedek?true:location.protocol==='https:';
-  const ws=new WebSocket((sifreli?'wss://':'ws://')+host+'/ws?r=tel&kod='+kod);
+  const duz=NATIVE;   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
+  const sifreli=duz||(yedek?true:location.protocol==='https:');
+  const ws=new WebSocket((duz||!sifreli?'ws://':'wss://')+host+'/ws?r=tel&kod='+kod+(duz?'&sc=1':''));
   ws.binaryType='arraybuffer';
   let k=null;
   const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek?6000:YEREL_BEKLEME);
@@ -431,7 +433,7 @@ function yerelBaglan(kod,host=location.host,yedek=''){
       let c;try{c=JSON.parse(e.data);}catch{return;}
       if(c.ctl==='hazir'&&!k){
         clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);
-        localStorage.setItem('aktarYerelOturum','1');bagliOldu(k);
+        localStorage.setItem('aktarYerelOturum','1');if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
       }
       return;
     }
@@ -442,7 +444,7 @@ function yerelBaglan(kod,host=location.host,yedek=''){
     clearTimeout(zaman);
     if(k){baglantiBitti(k);return;}
     // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
-    if(yedek&&!e.reason){location.href=yedek;return;}
+    if(yedek&&!e.reason&&!NATIVE){location.href=yedek;return;}
     baglaniyor=false;$('baglanBtn').disabled=false;
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
     durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
@@ -532,8 +534,9 @@ async function yerelSayfaMi(){
   try{const r=await fetch('./yerel.json',{cache:'no-store'});return (await r.json()).aktar===1;}catch{return false;}
 }
 function yerelYenidenBaglan(){
-  if(!yerelSayfa||aktif||baglaniyor||localStorage.getItem('aktarYerelOturum')!=='1')return;
+  if(!(yerelSayfa||NATIVE)||aktif||baglaniyor||localStorage.getItem('aktarYerelOturum')!=='1')return;
   const k=localStorage.getItem('aktarSonKod');
+  if(NATIVE){const a=(localStorage.getItem('aktarYerelAdres')||'').split('|');if(k&&a[0]){baglaniyor=true;durum('Yeniden bağlanılıyor…','bekliyor');$('baglanBtn').disabled=true;yerelBaglan(k,a[0],a[1]||'');}return;}
   if(k){durum('Yeniden bağlanılıyor…','bekliyor');baglan(k);}
 }
 function yerelSayfaKur(){
@@ -589,11 +592,12 @@ function qrSonuc(metin){
   if(k.length!==6)return false;
   qrKapat();$('kodGir').value=k;
   const yerel=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname);
-  if(!yerel||u.origin===location.origin){baglan(k);return true;}
+  if(!yerel||(!NATIVE&&u.origin===location.origin)){baglan(k);return true;}
   if(aktif||baglaniyor)return true;
   baglaniyor=true;durum('Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
   localStorage.setItem('aktarSonKod',k);
-  if(u.protocol==='https:'&&location.protocol==='https:')yerelBaglan(k,u.host,u.href);
+  if(NATIVE)yerelBaglan(k,u.protocol==='https:'?u.hostname+':'+(+u.port-1):u.host);   // APK: şifreli QR'da da düz porta (https portunun bir eksiği) bağlan
+  else if(u.protocol==='https:'&&location.protocol==='https:')yerelBaglan(k,u.host,u.href);
   else location.href=u.href;
   return true;
 }
@@ -907,10 +911,11 @@ function veriGeldi(d,k){
     const url=URL.createObjectURL(blob);
     g.ui.bar.value=1;g.ui.durum.textContent='Alındı ✓';g.ui.alt.textContent=boyut(blob.size);
     const a=document.createElement('a');a.href=url;a.download=g.ad;a.className='btn';a.textContent='İndir';
-    g.ui.li.appendChild(a);
+    if(!NATIVE)g.ui.li.appendChild(a);
     dosyaDugmeleri(g,blob,url);
     if(window.aktarMasaustu)indirmeSirasi.push(g);
-    a.click(); // otomatik indir; tarayıcı engellerse buton duruyor
+    if(NATIVE)nativeKaydet(g,blob);
+    else a.click(); // otomatik indir; tarayıcı engellerse buton duruyor
     bildir(g.ad+' alındı');
   }
 }
@@ -946,7 +951,43 @@ function paylasDosya(ad,blob,tur){
   if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return true;}
   return false;
 }
+// ---------- APK: dosyayı Belgeler/Aktar klasörüne yaz, Paylaş ile başka uygulamada aç ----------
+function blobB64(blob){return new Promise((coz,red)=>{const r=new FileReader();r.onload=()=>coz(String(r.result).split(',')[1]||'');r.onerror=red;r.readAsDataURL(blob);});}
+async function nativeKaydet(g,blob){
+  const FS=Capacitor.Plugins.Filesystem, PARCA=3*1024*1024;   // 3'ün katı: base64 parçaları birleşince bozulmaz
+  const temiz=g.ad.replace(/[\\/:*?"<>|]/g,'_')||'dosya';
+  for(const dizin of ['DOCUMENTS','EXTERNAL','CACHE']){
+    try{
+      let ad=temiz;
+      for(let n=1;n<100;n++){
+        try{await FS.stat({path:'Aktar/'+ad,directory:dizin});}catch{break;}
+        const i=temiz.lastIndexOf('.');ad=i>0?temiz.slice(0,i)+' ('+n+')'+temiz.slice(i):temiz+' ('+n+')';
+      }
+      const yol='Aktar/'+ad;
+      for(let o=0;o===0||o<blob.size;o+=PARCA){
+        const veri=await blobB64(blob.slice(o,o+PARCA));
+        if(o===0)await FS.writeFile({path:yol,directory:dizin,data:veri,recursive:true});
+        else await FS.appendFile({path:yol,directory:dizin,data:veri});
+      }
+      g.uri=(await FS.getUri({path:yol,directory:dizin})).uri;
+      g.ui.alt.textContent=boyut(blob.size)+' · '+(dizin==='DOCUMENTS'?'Belgeler/Aktar/':'Aktar/')+ad;
+      return;
+    }catch(e){console.warn('kaydet',dizin,e);}
+  }
+  bildir('Dosya kaydedilemedi');
+}
+async function nativePaylas(g){
+  if(!g.uri){bildir('Dosya henüz kaydedilmedi');return;}
+  try{await Capacitor.Plugins.Share.share({files:[g.uri],dialogTitle:g.ad});}catch(e){if(!/cancel/i.test(String(e&&e.message)))bildir('Açılamadı');}
+}
 function dosyaDugmeleri(g,blob,url){
+  if(NATIVE){
+    const tur=tahminTur(g.ad,blob.type), kutu=dugmeKutusu(g.ui.li);
+    kutu.appendChild(dugmeYap('Aç',()=>{if(ONIZLENEN.test(tur))onizlemeAc(g.ad,blob,url,tur);else nativePaylas(g);}));
+    kutu.appendChild(dugmeYap('↗ Başka uygulamada aç',()=>nativePaylas(g)));
+    kutu.appendChild(dugmeYap('📂 Nerede?',()=>bildir(g.uri?'Belgeler/Aktar klasöründe (Dosyalarım)':'Kaydediliyor…')));
+    return;
+  }
   if(window.aktarMasaustu)return;   // masaüstünde dosya İndirilenler'e kaydedilir; düğmeler yol gelince eklenir
   const tur=tahminTur(g.ad,blob.type), kutu=dugmeKutusu(g.ui.li);
   kutu.appendChild(dugmeYap('Aç',()=>{
@@ -1368,7 +1409,8 @@ if(masaustu){
 })();
 
 // ---------- Service worker ----------
-if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+if(NATIVE)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')[300,2500,6000].forEach(t=>setTimeout(yerelYenidenBaglan,t));});
+if('serviceWorker' in navigator && location.protocol.startsWith('http') && !NATIVE){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
     const goster=w=>{$('guncelle').style.display='flex';$('yenileBtn').onclick=()=>w.postMessage('atla');};
     if(reg.waiting&&navigator.serviceWorker.controller)goster(reg.waiting);

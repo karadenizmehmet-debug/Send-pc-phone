@@ -1,0 +1,7 @@
+{
+  "appId": "tr.mehmetkaradeniz.aktar",
+  "appName": "Aktar",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "cleartext": true },
+  "android": { "allowMixedContent": true }
+}

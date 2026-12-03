@@ -146,7 +146,7 @@ function yukselt(req, soket, kafa) {
     if (u.searchParams.get('r') === 'pc') {
       if (yerelMi(req.socket.remoteAddress) && u.searchParams.get('j') === jeton) pcBagla(ws);
       else kapat(ws, 4002, 'yetki');
-    } else telBagla(ws, ip, u.searchParams.get('kod') || '', !!req.socket.encrypted);
+    } else telBagla(ws, ip, u.searchParams.get('kod') || '', !!req.socket.encrypted || u.searchParams.get('sc') === '1');
   });
 }
 

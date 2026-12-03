@@ -76,3 +76,11 @@ icons/           Uygulama simgeleri
 Repo ayarlarında **Pages → Branch: main / (root)** seçin. Her sürümde `index.html` içindeki `APP_VERSION` ile `sw.js` içindeki `SURUM` birlikte artırılır.
 
 © Mehmet Karadeniz, 2026-2027
+
+## Android uygulaması (APK)
+
+`android-app/` klasörü, aynı `index.html`'i Capacitor ile Android uygulamasına saran projedir. GitHub Actions (`.github/workflows/apk.yml`) her değişiklikte APK derler ve **Releases › apk** sayfasına `Aktar.apk` olarak koyar.
+
+APK'nın farkı: uygulama içinde kamera ile QR okur, yerel ağa tarayıcı/sertifika sorunu olmadan bağlanır (uzaktan kontrol dahil), alınan dosyaları `Belgeler/Aktar` klasörüne kaydeder ve "Aç" ile başka uygulamada açar. Ekran kilidinden dönünce bağlantıyı kendiliğinden yeniler.
+
+© Mehmet Karadeniz, 2026-2027

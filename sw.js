@@ -1,4 +1,4 @@
-const SURUM = '1.7.0';
+const SURUM = '1.8.0';
 const CACHE = 'send-pc-phone-v' + SURUM;
 const DOSYALAR = ['./', './index.html', './manifest.json', './lib/peerjs.min.js', './lib/qrcode.js', './lib/fflate.js', './lib/jsqr.js', './icons/icon-192.png', './icons/icon-512.png'];
 

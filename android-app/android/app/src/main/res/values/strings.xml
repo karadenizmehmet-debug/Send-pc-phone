@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Aktar</string>
+    <string name="title_activity_main">Aktar</string>
+    <string name="package_name">tr.mehmetkaradeniz.aktar</string>
+    <string name="custom_url_scheme">tr.mehmetkaradeniz.aktar</string>
+</resources>
