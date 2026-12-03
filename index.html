@@ -198,7 +198,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.10.0';
+const APP_VERSION='1.10.1';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -308,7 +308,7 @@ async function iceSunuculari(){
 
 async function peerBaslat(){
   if(peer){peer.destroy();}
-  durum('Sunucuya bağlanıyor…','bekliyor');
+  if(!aktif&&!baglaniyor)durum('Sunucuya bağlanıyor…','bekliyor');   // bağlıyken durum yazısını ezme
   $('benimKod').textContent=benimKod;
   yerelKodBildir();yerelGoster();
   let ice;try{ice=await iceSunuculari();}catch(e){console.warn('ice',e);}
@@ -330,7 +330,7 @@ async function peerBaslat(){
     if(e.type==='peer-unavailable'){baglaniyor=false;durum('Kod bulunamadı — diğer cihazda sayfa açık mı?','hata');$('baglanBtn').disabled=false;return;}
     if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){
       if(!aktif&&!baglaniyor){if(yerelHazir())durum('İnternet yok — yerel ağ hazır, bağlantı bekleniyor','bekliyor');else durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');}
-      setTimeout(peerBaslat,4000);return;}
+      setTimeout(()=>{if(aktif&&aktif.tur==='p2p'){try{peer.reconnect();}catch{}}else peerBaslat();},4000);return;}   // açık P2P oturumunu sinyal sunucusu hatasında yıkma
     console.warn('peer hata',e.type);
   });
 }
@@ -369,8 +369,8 @@ function baglan(kod){
     baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;localStorage.setItem('aktarSonKod',kod);
     const a=(localStorage.getItem('aktarYerelAdres')||'').split('|');
     (async()=>{
-      const h=a[0]||await lanBul();
-      if(h)yerelBaglan(kod,h,a[1]||'');
+      const liste=a[0]?[a[0]]:await lanBul();
+      if(liste.length)yerelBaglan(kod,liste[0],a[1]||'',liste.slice(1));
       else{baglaniyor=false;lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}}
     })();
     return;
@@ -430,7 +430,7 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
 }
 
 // Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
-let lanAtla=false;
+let lanAtla=false, yenidenSayac=0, mesgulSayac=0;
 // APK: PC'nin adresini QR'sız bul. Telefonun kendi ağını (WebRTC) ve yaygın ağları 8765 portunda tarar.
 function kendiAgi(){return new Promise(coz=>{
   try{const pc=new RTCPeerConnection({iceServers:[]});pc.createDataChannel('');
@@ -444,26 +444,32 @@ async function aktarVarMi(ip){
 async function lanBul(ekle=[]){
   const ag=[...new Set([...ekle,await kendiAgi(),'192.168.1','192.168.0','192.168.43','192.168.7','172.20.10'].filter(Boolean))];
   for(const a of ag){
-    const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1));let bulunan=null;
-    await Promise.all(Array.from({length:128},async()=>{while(adaylar.length&&!bulunan){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan=ip;}}));
-    if(bulunan)return bulunan+':8765';
+    const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1)),bulunan=[];
+    await Promise.all(Array.from({length:128},async()=>{while(adaylar.length){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan.push(ip+':8765');}}));
+    if(bulunan.length)return bulunan;   // aynı ağda birden fazla PC olabilir: hepsi kodla denenir
   }
-  return null;
+  return [];
 }
-function yerelBaglan(kod,host=location.host,yedek=''){
+function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
   const duz=NATIVE;
   const donus=NATIVE&&!yerelSayfa;   // APK: yerel ağda bulunamazsa internete geç   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
   const sifreli=duz||(yedek?true:location.protocol==='https:');
   const ws=new WebSocket((duz||!sifreli?'ws://':'wss://')+host+'/ws?r=tel&kod='+kod+(duz?'&sc=1':''));
   ws.binaryType='arraybuffer';
-  let k=null;
+  let k=null, sonPong=Date.now();
+  const nabiz=setInterval(()=>{
+    if(ws.readyState!==1)return;
+    if(Date.now()-sonPong>20000){try{ws.close();}catch{}return;}   // karşıdan ses yok: bağlantı ölü
+    try{ws.send(JSON.stringify({ctl:'ping'}));}catch{}
+  },8000);
   const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek||donus?3500:YEREL_BEKLEME);
   ws.onmessage=e=>{
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
+      if(c.ctl==='pong'){sonPong=Date.now();return;}
       if(c.ctl==='hazir'&&!k){
         clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);
-        localStorage.setItem('aktarYerelOturum','1');if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
+        yenidenSayac=0;mesgulSayac=0;localStorage.setItem('aktarYerelOturum','1');if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
       }
       return;
     }
@@ -472,7 +478,18 @@ function yerelBaglan(kod,host=location.host,yedek=''){
   };
   ws.onclose=e=>{
     clearTimeout(zaman);
-    if(k){baglantiBitti(k);return;}
+    clearInterval(nabiz);
+    if(k){
+      baglantiBitti(k);
+      if(e.reason==='kapat'){localStorage.removeItem('aktarYerelOturum');return;}
+      if(e.reason==='yeni')return;   // aynı cihazın yeni oturumu bunun yerine geçti   // karşı taraf bilerek kesti: geri bağlanma
+      // Beklenmedik kopuş (Wi-Fi dalgalanması, ekran kilidi): kullanıcı kesmediyse kendiliğinden yeniden bağlan
+      if(localStorage.getItem('aktarYerelOturum')==='1'&&(NATIVE||yerelSayfa)&&++yenidenSayac<=6)setTimeout(yerelYenidenBaglan,1500*yenidenSayac);
+      return;
+    }
+    if(siradaki.length&&(e.reason==='kod'||e.reason==='pc-yok'||!e.reason)){yerelBaglan(kod,siradaki[0],yedek,siradaki.slice(1));return;}
+    if(donus&&e.reason==='mesgul'&&mesgulSayac++<4){setTimeout(()=>yerelBaglan(kod,host,yedek,siradaki),3000);return;}   // eski oturum kapanana kadar bekle
+    mesgulSayac=0;
     // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
     if(yedek&&!e.reason&&!NATIVE){location.href=yedek;return;}
     if(donus&&e.reason!=='mesgul'&&e.reason!=='kilit'){
@@ -503,6 +520,7 @@ function yerelPcBagla(){
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
       if(c.ctl==='bagli'){
+        if(aktif&&aktif.tur!=='yerel'){const eski=aktif;try{eski.kapat();}catch{}baglantiBitti(eski);}   // internetten kalmış eski oturum yeni yerel bağlantıyı engellemesin
         if(aktif||baglaniyor){ws.send(JSON.stringify({ctl:'ret'}));return;}
         ws.send(JSON.stringify({ctl:'kabul'}));
         k=yerelNesnesi(ws,'Telefon',()=>ws.send(JSON.stringify({ctl:'kapat'})),!!c.guvenli);

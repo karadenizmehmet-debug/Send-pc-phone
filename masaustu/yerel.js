@@ -102,7 +102,10 @@ function telBagla(ws, ip, gelenKod, sifreli) {
   hatalar.delete(ip);
   ws._ip = ip;
   tel = ws;
-  ws.on('message', (veri, ikili) => { if (ikili) aktar(ws, pc, veri); });   // metin çerçeveleri yok sayılır
+  ws.on('message', (veri, ikili) => {
+    if (ikili) { aktar(ws, pc, veri); return; }
+    if (String(veri).indexOf('"ping"') > 0) yaz(ws, { ctl: 'pong' });   // telefonun canlılık denetimi
+  });
   ws.on('close', () => { if (tel === ws) { tel = null; yaz(pc, { ctl: 'koptu' }); } });
   yaz(pc, { ctl: 'bagli', ip, guvenli: sifreli });
 }
