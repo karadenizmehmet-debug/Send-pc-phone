@@ -198,7 +198,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.9.1';
+const APP_VERSION='1.9.2';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -357,8 +357,14 @@ function baglan(kod){
     localStorage.setItem('aktarSonKod',kod);yerelBaglan(kod);return;
   }
   if(NATIVE&&!lanAtla&&!aktif&&!baglaniyor){
+    baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;localStorage.setItem('aktarSonKod',kod);
     const a=(localStorage.getItem('aktarYerelAdres')||'').split('|');
-    if(a[0]){baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;localStorage.setItem('aktarSonKod',kod);yerelBaglan(kod,a[0],a[1]||'');return;}
+    (async()=>{
+      const h=a[0]||await lanBul();
+      if(h)yerelBaglan(kod,h,a[1]||'');
+      else{baglaniyor=false;lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}}
+    })();
+    return;
   }
   if(kod===benimKod){bildir('Bu, bu cihazın kendi kodu');return;}
   if(!peer||!peer.open){bildir('Önce sunucu bağlantısı bekleniyor');return;}
@@ -416,6 +422,25 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
 
 // Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
 let lanAtla=false;
+// APK: PC'nin adresini QR'sız bul. Telefonun kendi ağını (WebRTC) ve yaygın ağları 8765 portunda tarar.
+function kendiAgi(){return new Promise(coz=>{
+  try{const pc=new RTCPeerConnection({iceServers:[]});pc.createDataChannel('');
+    pc.onicecandidate=e=>{if(!e.candidate){pc.close();coz(null);return;}const m=/ (\d+\.\d+\.\d+)\.\d+ \d+ typ host/.exec(e.candidate.candidate);if(m){pc.close();coz(m[1]);}};
+    pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>coz(null));setTimeout(()=>coz(null),1500);}catch{coz(null);}
+});}
+async function aktarVarMi(ip){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),700);
+  try{await fetch('http://'+ip+':8765/yerel.json',{mode:'no-cors',signal:c.signal,cache:'no-store'});return true;}catch{return false;}finally{clearTimeout(t);}
+}
+async function lanBul(ekle=[]){
+  const ag=[...new Set([...ekle,await kendiAgi(),'192.168.1','192.168.0','192.168.43','192.168.7','172.20.10'].filter(Boolean))];
+  for(const a of ag){
+    const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1));let bulunan=null;
+    await Promise.all(Array.from({length:128},async()=>{while(adaylar.length&&!bulunan){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan=ip;}}));
+    if(bulunan)return bulunan+':8765';
+  }
+  return null;
+}
 function yerelBaglan(kod,host=location.host,yedek=''){
   const duz=NATIVE;
   const donus=NATIVE&&!yerelSayfa;   // APK: yerel ağda bulunamazsa internete geç   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
@@ -441,7 +466,11 @@ function yerelBaglan(kod,host=location.host,yedek=''){
     if(k){baglantiBitti(k);return;}
     // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
     if(yedek&&!e.reason&&!NATIVE){location.href=yedek;return;}
-    if(donus&&e.reason!=='mesgul'&&e.reason!=='kilit'){baglaniyor=false;lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}return;}
+    if(donus&&e.reason!=='mesgul'&&e.reason!=='kilit'){
+      baglaniyor=false;
+      if(localStorage.getItem('aktarYerelAdres')){localStorage.removeItem('aktarYerelAdres');baglan(kod);return;}   // kayıtlı adres eskimiş: ağı yeniden tara
+      lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}return;
+    }
     baglaniyor=false;$('baglanBtn').disabled=false;
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
     durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
