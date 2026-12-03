@@ -109,11 +109,21 @@ function dinle(p, secenek) {
   });
 }
 
-// Kendinden imzalı sertifika: bir kez üretilir, kullanıcı klasöründe saklanır (telefon uyarıyı bir kez kabul eder)
-function sertifika(dizin) {
+// Kendinden imzalı sertifika: bir kez üretilir, kullanıcı klasöründe saklanır (telefon uyarıyı bir kez kabul eder).
+// RSA anahtarı Node'un yerel, eşzamansız üreticisiyle çıkar; saf JS ile üretmek yavaş PC'lerde ana işlemi
+// saniyelerce kilitleyip pencereyi beyaz bırakıyordu.
+function anahtarUret() {
+  return new Promise((coz, red) => crypto.generateKeyPair('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' }
+  }, (hata, publicKey, privateKey) => (hata ? red(hata) : coz({ publicKey, privateKey }))));
+}
+async function sertifika(dizin) {
   const yol = dizin ? path.join(dizin, 'aktar-sertifika.json') : '';
   try { if (yol) { const k = JSON.parse(fs.readFileSync(yol, 'utf8')); if (k.key && k.cert) return k; } } catch (e) { /* yeniden üret */ }
-  const p = selfsigned.generate([{ name: 'commonName', value: 'Aktar' }], { days: 3650, keySize: 2048, algorithm: 'sha256' });
+  const p = selfsigned.generate([{ name: 'commonName', value: 'Aktar' }],
+    { days: 3650, algorithm: 'sha256', keyPair: await anahtarUret() });
   const k = { key: p.private, cert: p.cert };
   try { if (yol) fs.writeFileSync(yol, JSON.stringify(k)); } catch (e) { /* kaydedilemezse her açılışta yeniden üretilir */ }
   return k;
@@ -145,7 +155,7 @@ async function baslat(dizin) {
   sunucu.on('error', () => {});
   // Şifreli (https/wss) ikinci kapı: uzaktan kontrol yalnızca buradan açılır. Açılamazsa http çalışmaya devam eder.
   try {
-    const k = sertifika(dizin);
+    const k = await sertifika(dizin);
     for (let i = 1; i <= PORT_SAYISI && !guvenli; i++) {
       try { guvenli = await dinle(port + i, k); } catch (e) { if (e.code !== 'EADDRINUSE') break; }
     }
