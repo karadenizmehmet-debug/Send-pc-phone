@@ -37,7 +37,7 @@ function dosyaGonder(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
   if (yol === '/yerel.json') {
-    res.writeHead(200, { 'Content-Type': TURLER['.json'] });
+    res.writeHead(200, { 'Content-Type': TURLER['.json'], 'Access-Control-Allow-Origin': '*' });   // APK'nın ağ testi yanıtı okuyabilsin
     res.end(JSON.stringify({ aktar: 1 }));
     return;
   }

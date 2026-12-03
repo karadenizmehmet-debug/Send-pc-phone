@@ -12,6 +12,8 @@ if (process.platform === 'win32') {
 
 // Aynı anda tek kopya
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+// WebRTC'de yerel IP'leri .local adlarıyla gizleme: aynı ağdaki telefon PC'yi doğrudan bulabilsin (aksi halde hep aktarıcıya düşer)
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
 let pencere = null, afis = null, tepsi = null, cikiliyor = false;
 let ayar = { giris: false, tepside: false };

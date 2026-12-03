@@ -106,6 +106,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
     <h2>Bu cihazın kodu</h2>
     <div class="kod" id="benimKod">------</div>
     <div id="qr"></div>
+    <p class="soluk gizli" id="pcAdres" style="margin:4px 0;text-align:center"></p>
     <p class="soluk" id="qrNot">Diğer cihazda bu kodu gir ya da QR'ı okut. Aynı ağdaysanız doğrudan, değilseniz internetten bağlanır.</p>
     <div class="satir">
       <button class="btn ikincil" id="linkBtn">Bağlantıyı kopyala</button>
@@ -122,6 +123,13 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
       <button class="btn" id="baglanBtn">Bağlan</button>
     </div>
     <div class="satir" style="margin-top:8px"><button class="btn ikincil" id="qrOkutBtn">📷 QR okut</button></div>
+    <details id="agTani" class="gizli" style="margin-top:10px">
+      <summary class="soluk">Aynı ağda bağlanamıyor musun?</summary>
+      <p class="soluk" style="margin:6px 0">PC'deki Aktar'da kodun altında yazan adresi gir.</p>
+      <div class="satir"><input id="pcIp" inputmode="decimal" placeholder="PC adresi, ör. 192.168.1.20" autocomplete="off"><button class="btn" id="pcIpBtn">Bağlan</button></div>
+      <div class="satir" style="margin-top:8px"><button class="btn ikincil" id="taniBtn">🔍 Ağ testi</button><button class="btn ikincil gizli" id="taniKopya">Sonucu kopyala</button></div>
+      <pre id="taniCikti" class="soluk" style="white-space:pre-wrap;font-size:.8rem;margin:8px 0 0"></pre>
+    </details>
   </section>
 
   <section class="kart gizli" id="gonderKart">
@@ -160,7 +168,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
   </details>
 
   <section class="kart" id="gecmisKart">
-    <h2>Aktarımlar</h2>
+    <div class="ust"><h2 style="margin:0">Aktarımlar</h2><button class="btn ikincil" id="temizleBtn">🧹 Temizle</button></div>
     <ul class="liste" id="liste"><li class="soluk" id="bos">Henüz aktarım yok.</li></ul>
   </section>
 </main>
@@ -199,7 +207,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.10.6';
+const APP_VERSION='1.11.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -316,6 +324,8 @@ async function iceSunuculari(){
 }
 
 async function peerBaslat(){
+  // Açık doğrudan (P2P) oturum peer nesnesine bağlı: yok etmek oturumu da kapatır. Sadece sunucuya yeniden bağlan.
+  if(aktif&&aktif.tur==='p2p'&&peer&&!peer.destroyed){if(peer.disconnected)try{peer.reconnect();}catch{}return;}
   if(peer){peer.destroy();}
   if(!aktif&&!baglaniyor&&Date.now()-hataZamani>10000)durum('Sunucuya bağlanıyor…','bekliyor');   // bağlıyken ya da yeni hata yazısını ezme
   $('benimKod').textContent=benimKod;
@@ -336,7 +346,9 @@ async function peerBaslat(){
   });
   peer.on('disconnected',()=>{if(!peer.destroyed)setTimeout(()=>{try{peer.reconnect();}catch{}},2000);});
   peer.on('error',e=>{
-    if(e.type==='unavailable-id'){benimKod=rastgeleKod();peerBaslat();return;}
+    if(e.type==='unavailable-id'){
+      if(aktif&&aktif.tur==='role'){setTimeout(peerBaslat,5000);return;}   // aktarıcı oturumu bu koda bağlı: kodu değiştirme, sunucu eski kaydı silince yeniden dene
+      benimKod=rastgeleKod();peerBaslat();return;}
     if(e.type==='peer-unavailable'){baglaniyor=false;durum('Kod bulunamadı — diğer cihazda sayfa açık mı?','hata');$('baglanBtn').disabled=false;return;}
     if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){
       if(!aktif&&!baglaniyor&&Date.now()-hataZamani>10000){if(yerelHazir())durum('İnternet yok — yerel ağ hazır, bağlantı bekleniyor','bekliyor');else durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');}
@@ -469,6 +481,43 @@ async function agWifi(){
   return l.map(x=>String(x.ip).split('.').slice(0,3).join('.'));
 }
 if(NATIVE&&Capacitor.Plugins.Ag)try{Capacitor.Plugins.Ag.addListener('wifiGitti',()=>{wifiVar=false;});}catch{}
+// ---------- APK: elle PC adresi ve ağ testi ----------
+function ipDuzelt(v){const m=String(v||'').trim().match(/^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?$/);return m?m[1]+':'+(m[2]||8765):null;}
+async function yoklaAyrinti(host){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),2500),bas=performance.now();
+  try{const r=await fetch('http://'+host+'/yerel.json',{signal:c.signal,cache:'no-store'});const j=await r.text();return 'yanıt '+r.status+' '+j.slice(0,30)+' ('+Math.round(performance.now()-bas)+' ms)';}
+  catch(e){return (e.name==='AbortError'?'zaman aşımı (2,5 sn)':'hata: '+(e.message||e))+' ('+Math.round(performance.now()-bas)+' ms)';}
+  finally{clearTimeout(t);}
+}
+let taniMetin='';
+async function agTesti(){
+  const c=$('taniCikti'),s=[];const yaz=x=>{s.push(x);c.textContent=s.join('\n');};
+  $('taniBtn').disabled=true;c.textContent='Test ediliyor…';
+  yaz('Aktar '+APP_VERSION+' · '+new Date().toLocaleString('tr-TR'));
+  let w=null,l=[];
+  try{w=await Capacitor.Plugins.Ag.wifiyeBagla();}catch(e){yaz('wifiyeBagla hatası: '+e.message);}
+  try{l=(await Capacitor.Plugins.Ag.adresler()).liste||[];}catch(e){yaz('adresler hatası: '+e.message);}
+  yaz('Wi-Fi: '+(w&&w.wifi?'var':'yok')+' · uygulama Wi-Fi\'ye bağlandı: '+(w&&w.ok?'evet':'hayır'));
+  yaz('Telefon adresleri: '+(l.map(x=>x.ad+' '+x.ip+'/'+x.onek).join(', ')||'yok'));
+  const kayitli=(localStorage.getItem('aktarYerelAdres')||'').split('|')[0], elle=ipDuzelt($('pcIp').value);
+  for(const h of [...new Set([elle,kayitli].filter(Boolean))])yaz('PC '+h+': '+await yoklaAyrinti(h));
+  const aglar=l.filter(x=>/^(wlan|swlan|ap|softap|eth|wifi)/i.test(x.ad||'')).map(x=>x.ip.split('.').slice(0,3).join('.'));
+  if(aglar.length){yaz('Ağ taranıyor: '+aglar.join(', ')+' …');const b=await lanBul(aglar);yaz('Bulunan Aktar PC\'leri: '+(b.join(', ')||'hiçbiri'));}
+  else yaz('Taranacak Wi-Fi ağı yok');
+  yaz('İnternet sunucusu: '+(peer&&peer.open?'bağlı':'bağlı değil'));
+  taniMetin=s.join('\n');$('taniKopya').classList.remove('gizli');$('taniBtn').disabled=false;
+}
+if(NATIVE){
+  $('agTani').classList.remove('gizli');
+  $('pcIp').value=((localStorage.getItem('aktarYerelAdres')||'').split('|')[0]||'').replace(/:8765$/,'');
+  $('pcIpBtn').onclick=()=>{
+    const h=ipDuzelt($('pcIp').value);if(!h){bildir('Adresi 192.168.1.20 biçiminde yaz');return;}
+    if(($('kodGir').value||'').replace(/\D/g,'').length!==6){bildir('Önce PC\'deki 6 haneli kodu yaz');$('kodGir').focus();return;}
+    localStorage.setItem('aktarYerelAdres',h+'|');baglan($('kodGir').value);
+  };
+  $('taniBtn').onclick=agTesti;
+  $('taniKopya').onclick=()=>kopyala(taniMetin,'Test sonucu kopyalandı');
+}
 async function agCoz(){const A=NATIVE&&Capacitor.Plugins.Ag;if(A)try{await A.coz();}catch{}}
 function internetBaglan(kod){lanAtla=true;try{baglan(kod);}finally{lanAtla=false;}}
 // APK: PC'nin adresini QR'sız bul. Telefonun kendi ağını (WebRTC) ve yaygın ağları 8765 portunda tarar.
@@ -603,6 +652,8 @@ function yerelGoster(){
   const ad=(yerelAcik&&yerelAdresi())||uygulamaAdresi()+'?k='+benimKod;   // tek QR: yerel ağ varsa yerel adres (telefon bulamazsa internete geçer)
   $('yerelDiger').classList.toggle('gizli',n<2);
   qrCiz(ad,'qr');linkHedef=ad;
+  const ipler=n?yerelBilgi.adresler.map(a=>a.ip).join(' · '):'';
+  $('pcAdres').textContent=ipler?'Bu PC\'nin adresi: '+ipler:'';$('pcAdres').classList.toggle('gizli',!ipler);
 }
 let linkHedef='';
 
@@ -791,9 +842,12 @@ async function roleIleBaglan(kod){
 }
 
 // Her cihaz kendi gelen kutularını (ROLE_HAT hat) sürekli dinler
-let kutuNesil=0;
+// Sinyal sunucusu yeniden bağlansa da (peer 'open' tekrar gelir) aynı kod için döngüler yeniden başlatılmaz:
+// yeniden başlatmak aynı kutuyu iki kez dinletir ve yoldaki mesaj kaybolur; tek kayıp sıralı akışı kilitler.
+let kutuNesil=0, kutuKod=null;
 function gelenKutusuBaslat(){
-  const nesil=++kutuNesil, kod=benimKod;
+  if(kutuKod===benimKod)return;
+  const nesil=++kutuNesil, kod=benimKod;kutuKod=kod;
   for(let hat=0;hat<ROLE_HAT;hat++)(async()=>{
     let hata=0;
     while(nesil===kutuNesil){
@@ -802,8 +856,7 @@ function gelenKutusuBaslat(){
         if(!r.ok){await r.text().catch(()=>{});throw new Error('kutu '+r.status);}
         const buf=await r.arrayBuffer();
         hata=0;
-        if(nesil!==kutuNesil)break;
-        kutuMesaji(buf);   // beklemeden: çözme sırası yeniden sıralamayla düzelir
+        kutuMesaji(buf);   // döngü eskimiş olsa da alınan mesaj işlenir (atılırsa akış kilitlenir)
       }catch(e){
         hata++;await bekle(Math.min(1000*hata,10000));
       }
@@ -840,6 +893,18 @@ async function kutuMesaji(buf){
   // Tekrarları at, sırayla işle
   if(o.s<=k.gelenSon||k.bekleyenler.has(o.s))return;
   k.bekleyenler.set(o.s,o);
+  // Arada kayıp mesaj varsa 15 sn bekle, gelmezse atla: aksi halde sonraki her şey (dosya, kes, kontrol) sonsuza dek bekler
+  clearTimeout(k.bosluk);
+  if(!k.bekleyenler.has(k.gelenSon+1))k.bosluk=setTimeout(()=>{
+    if(aktif!==k||!k.bekleyenler.size||k.bekleyenler.has(k.gelenSon+1))return;
+    console.warn('aktarıcı: kayıp mesaj atlandı',k.gelenSon+1);
+    gelenler.forEach(g=>{if(!g.bitti)gelenIptal(g,true);});   // yarım dosya bozuk olur: iptal et
+    k.gelenSon=Math.min(...k.bekleyenler.keys())-1;
+    kutuMesajiIsle(k);
+  },15000);
+  kutuMesajiIsle(k);
+}
+function kutuMesajiIsle(k){
   while(k.bekleyenler.has(k.gelenSon+1)){
     const x=k.bekleyenler.get(k.gelenSon+1);k.bekleyenler.delete(k.gelenSon+1);k.gelenSon++;
     if(x.t==='yokla')continue;
@@ -942,6 +1007,15 @@ async function kuyrukIsle(){
   gonderiliyor=false;
 }
 
+// Biten aktarımları listeden kaldır (sürenler kalır)
+$('temizleBtn').onclick=()=>{
+  const surenler=new Set([...gidenler.values()].filter(o=>!o.bitti&&!o.iptal&&(o.basladi||kuyruk.includes(o))).map(o=>o.ui.li)
+    .concat([...gelenler.values()].filter(g=>!g.bitti).map(g=>g.ui.li)));
+  document.querySelectorAll('#liste li').forEach(li=>{if(!surenler.has(li))li.remove();});
+  gidenler.forEach((o,id)=>{if(!surenler.has(o.ui.li))gidenler.delete(id);});
+  gelenler.forEach((g,id)=>{if(g.bitti)gelenler.delete(id);});
+  if(!$('liste').children.length)$('liste').innerHTML='<li class="soluk" id="bos">Henüz aktarım yok.</li>';
+};
 $('dosyaSec').onchange=e=>{if(e.target.files.length)dosyalariEkle(e.target.files);e.target.value='';};
 const birak=$('birak');
 ['dragenter','dragover'].forEach(o=>birak.addEventListener(o,e=>{e.preventDefault();birak.classList.add('uzerinde');}));
@@ -1542,6 +1616,7 @@ if(NATIVE)document.addEventListener('visibilitychange',()=>{if(document.visibili
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !NATIVE){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
     const goster=w=>{$('guncelle').style.display='flex';$('yenileBtn').onclick=()=>w.postMessage('atla');};
+    if(!reg)return;
     if(reg.waiting&&navigator.serviceWorker.controller)goster(reg.waiting);
     reg.addEventListener('updatefound',()=>{const w=reg.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)goster(w);});});
   });
