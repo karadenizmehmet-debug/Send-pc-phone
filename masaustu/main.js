@@ -127,7 +127,7 @@ ipcMain.handle('dosya-ac', async (e, yol, klasor) => {
 ipcMain.handle('yerel-ac', async (e, ac) => {
   if (!pencere || e.sender !== pencere.webContents) return null;
   try {
-    if (ac) return await yerel.baslat();
+    if (ac) return await yerel.baslat(app.getPath('userData'));
     yerel.durdur();
     return yerel.bilgi();
   } catch (err) { return { acik: false, hata: String(err && err.code || err), adresler: [] }; }

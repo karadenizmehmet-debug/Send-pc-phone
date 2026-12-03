@@ -26,7 +26,7 @@ PC ile telefon aynı Wi-Fi'deyse ya da PC telefonun hotspot'una bağlıysa dosya
 Bilinmesi gerekenler:
 - Windows güvenlik duvarı ilk açılışta sorarsa **Özel ağlar**'a izin verin.
 - Birden fazla ağ kartı varsa **Başka ağ adresi** ile diğer adres seçilir.
-- Bu mod şifresizdir (sayfa `http` ile açıldığı için tarayıcı şifrelemeye izin vermez), bu yüzden yerel bağlantıda **uzaktan kontrol kapalıdır**. Güvenmediğiniz ağlarda kartı kapatın veya internet üzerinden bağlanın.
+- Normal QR (`http`) şifresizdir, bu yüzden o bağlantıda **uzaktan kontrol kapalıdır**. Uzaktan kontrol için kartın altındaki **🔒 şifreli bağlantı** QR'ını okutun: kendinden imzalı sertifika kullanır, telefon bir kez "güvenli değil" uyarısı verir (**Gelişmiş › Devam et**). Sertifikayı doğrulayamadığınız için bu bağlantıyı da yalnızca tanıdığınız ağlarda kullanın.
 - Kod yanlış girilirse aynı cihaz 5 denemeden sonra 10 dakika engellenir. Aynı anda tek telefon bağlanabilir.
 - Okul Wi-Fi'si cihazları birbirinden yalıtıyorsa (istemci yalıtımı) telefon PC'ye ulaşamaz. O durumda PC'yi telefonun hotspot'una bağlayın ya da normal internet modunu kullanın.
 - Telefon ekranı kapanırsa aktarım yarıda kalabilir. Yerel sayfada ekranı açık tutma desteği yoktur (tarayıcı yalnızca `https`'te izin verir).

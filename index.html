@@ -115,6 +115,11 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
       <div id="yerelQr"></div>
       <div class="satir"><input id="yerelAdres" readonly aria-label="Yerel adres"><button class="btn ikincil" id="yerelKopya">Kopyala</button></div>
       <div class="satir" style="margin-top:8px"><button class="btn ikincil gizli" id="yerelDiger">Başka ağ adresi</button></div>
+      <div id="yerelGuvenli" class="gizli">
+        <p class="soluk" style="margin:14px 0 4px"><b>🔒 Uzaktan kontrol için şifreli bağlantı</b><br>Telefon bir kez "güvenli değil" uyarısı verir: <b>Gelişmiş › Devam et</b>.</p>
+        <div id="yerelQr2"></div>
+        <div class="satir"><input id="yerelAdres2" readonly aria-label="Şifreli yerel adres"><button class="btn ikincil" id="yerelKopya2">Kopyala</button></div>
+      </div>
       <p class="soluk" id="yerelNot" style="margin:8px 0 0"></p>
     </div>
   </section>
@@ -201,7 +206,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -247,7 +252,7 @@ let peer=null, aktif=null, baglaniyor=false;
 let yerelSayfa=false;   // sayfa PC'deki Aktar'dan (http://IP:PORT) açıldıysa true: yalnızca yerel ağ kullanılır
 let benimKod = localStorage.getItem('aktarKod') || rastgeleKod();
 
-function etiket(k){return k.tur==='role'?' (aktarıcı üzerinden)':k.tur==='yerel'?' (yerel ağ)':'';}
+function etiket(k){return k.tur==='role'?' (aktarıcı üzerinden)':k.tur==='yerel'?(k.guvenli?' (yerel ağ, şifreli)':' (yerel ağ)'):'';}
 function bagliOldu(k){
   aktif=k;baglaniyor=false;
   durum('Bağlı: '+k.karsi+etiket(k),'bagli');
@@ -393,7 +398,7 @@ function yerelCoz(buf){
   if(buf.byteLength>4+n)o.v=buf.slice(4+n);
   return o;
 }
-function yerelNesnesi(ws,karsi,kapat){
+function yerelNesnesi(ws,karsi,kapat,guvenli){
   let sira=Promise.resolve();   // çerçeveler çağrı sırasıyla gitmeli: parçalarda sıra numarası yok
   const yolla=async o=>{
       if(ws.readyState!==1)throw new Error('kapalı');
@@ -405,21 +410,22 @@ function yerelNesnesi(ws,karsi,kapat){
       });
       ws.send(yerelKodla(o));
   };
-  return {tur:'yerel',karsi,parca:YEREL_PARCA,esZamanli:2,
+  return {tur:'yerel',guvenli:!!guvenli,karsi,parca:YEREL_PARCA,esZamanli:2,
     gonder(o){const p=sira.then(()=>yolla(o));sira=p.catch(()=>{});return p;},
     kapat:kapat||(()=>{try{ws.close();}catch{}})};
 }
 
 // Telefon tarafı: sayfa PC'den geldiyse aynı adrese bağlan
 function yerelBaglan(kod){
-  const ws=new WebSocket('ws://'+location.host+'/ws?r=tel&kod='+kod);
+  const sifreli=location.protocol==='https:';
+  const ws=new WebSocket((sifreli?'wss://':'ws://')+location.host+'/ws?r=tel&kod='+kod);
   ws.binaryType='arraybuffer';
   let k=null;
   const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},YEREL_BEKLEME);
   ws.onmessage=e=>{
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
-      if(c.ctl==='hazir'&&!k){clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC');bagliOldu(k);}
+      if(c.ctl==='hazir'&&!k){clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);bagliOldu(k);}
       return;
     }
     if(!k)return;
@@ -453,7 +459,7 @@ function yerelPcBagla(){
       if(c.ctl==='bagli'){
         if(aktif||baglaniyor){ws.send(JSON.stringify({ctl:'ret'}));return;}
         ws.send(JSON.stringify({ctl:'kabul'}));
-        k=yerelNesnesi(ws,'Telefon',()=>ws.send(JSON.stringify({ctl:'kapat'})));
+        k=yerelNesnesi(ws,'Telefon',()=>ws.send(JSON.stringify({ctl:'kapat'})),!!c.guvenli);
         bagliOldu(k);
       }else if(c.ctl==='koptu'&&k){const x=k;k=null;baglantiBitti(x);}
       return;
@@ -480,6 +486,11 @@ function yerelAdresi(){
   const a=yerelBilgi.adresler[yerelIdx%yerelBilgi.adresler.length];
   return 'http://'+a.ip+':'+yerelBilgi.port+'/?k='+benimKod;
 }
+function yerelGuvenliAdresi(){
+  if(!yerelBilgi||!yerelBilgi.acik||!yerelBilgi.guvenliPort||!yerelBilgi.adresler.length)return null;
+  const a=yerelBilgi.adresler[yerelIdx%yerelBilgi.adresler.length];
+  return 'https://'+a.ip+':'+yerelBilgi.guvenliPort+'/?k='+benimKod;
+}
 function yerelGoster(){
   if(!masaustu0())return;
   $('yerelKart').classList.remove('gizli');
@@ -491,15 +502,19 @@ function yerelGoster(){
   $('yerelAdres').value=ad||'';
   $('yerelQr').innerHTML='';
   if(ad)qrCiz(ad,'yerelQr');
+  const ad2=yerelGuvenliAdresi();
+  $('yerelGuvenli').classList.toggle('gizli',!ad2);
+  $('yerelAdres2').value=ad2||'';$('yerelQr2').innerHTML='';
+  if(ad2)qrCiz(ad2,'yerelQr2');
   $('yerelNot').textContent=!yerelBilgi?'Başlatılıyor…'
     :!yerelBilgi.acik?'Yerel sunucu açılamadı ('+(yerelBilgi.hata||'bilinmeyen hata')+').'
     :!n?'Ağ bağlantısı bulunamadı. PC ile telefon aynı Wi-Fi\'de ya da telefonun hotspot\'unda olmalı.'
-    :'Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Yerel ağda uzaktan kontrol kapalıdır.';
+    :'Telefonda QR\'ı okut. Aynı Wi-Fi veya telefonun hotspot\'u yeterli, internet gerekmez. Windows güvenlik duvarı sorarsa "Özel ağlar"a izin ver. Uzaktan kontrol yalnızca 🔒 şifreli bağlantıda açılır.';
 }
 
 // Sayfa PC'deki Aktar'dan mı geldi?
 async function yerelSayfaMi(){
-  if(location.protocol!=='http:'||window.aktarMasaustu)return false;
+  if(!/^https?:$/.test(location.protocol)||window.aktarMasaustu)return false;
   try{const r=await fetch('./yerel.json',{cache:'no-store'});return (await r.json()).aktar===1;}catch{return false;}
 }
 function yerelSayfaKur(){
@@ -913,7 +928,7 @@ function ukKaydet(){
   if(aktif)yetenekGonder(aktif);
 }
 function ukKullanilabilir(){return !!masaustu&&ukAyar.izin&&(ukAyar.mod==='onay'||!!ukAyar.ozet);}
-function yetenekGonder(k){if(masaustu)k.gonder({t:'yetenek',uk:k.tur!=='yerel'&&ukKullanilabilir(),mod:ukAyar.mod}).catch(()=>{});}
+function yetenekGonder(k){if(masaustu)k.gonder({t:'yetenek',uk:!(k.tur==='yerel'&&!k.guvenli)&&ukKullanilabilir(),mod:ukAyar.mod}).catch(()=>{});}
 
 async function sifreOzet(sifre,tuz){
   const a=await crypto.subtle.importKey('raw',kodlayici.encode(sifre),'PBKDF2',false,['deriveBits']);
@@ -941,7 +956,7 @@ function modalAc({baslik,metin,sifre=false,evet='Tamam',hayir='Vazgeç',sure=0})
 // --- Kontrol edilen taraf (masaüstü) ---
 async function ukIstekGeldi(d,k){
   const red=n=>k.gonder({t:'uk-red',neden:n}).catch(()=>{});
-  if(k.tur==='yerel')return red('Yerel ağ bağlantısında uzaktan kontrol kapalı.');
+  if(k.tur==='yerel'&&!k.guvenli)return red('Şifresiz yerel ağ bağlantısında uzaktan kontrol kapalı.');
   if(!ukKullanilabilir())return red('Bu PC\'de uzaktan kontrol kapalı.');
   if(ukOturum)return red('Bu PC zaten kontrol ediliyor.');
   if(ukAyar.mod==='sifre'){
@@ -1019,7 +1034,7 @@ function ukBtnGuncelle(){
   b.classList.toggle('gizli',!aktif);
   if(!aktif){ip.classList.add('gizli');return;}
   let neden='';
-  if(aktif.tur==='yerel')neden='Yerel ağ bağlantısı şifresiz olduğu için uzaktan kontrol kapalı. PC\'nin kodunu girerek internet üzerinden bağlan.';
+  if(aktif.tur==='yerel'&&!aktif.guvenli)neden='Şifresiz yerel bağlantıda uzaktan kontrol kapalı. PC\'deki Aktar\'da "🔒 şifreli bağlantı" QR\'ını okutarak bağlan.';
   else if(!karsiYetenek)neden='Karşı cihaz bilgisi bekleniyor. Karşı taraf masaüstü uygulaması (Aktar.exe) değilse uzaktan kontrol yoktur.';
   else if(!karsiYetenek.uk)neden='PC\'de kapalı. PC\'deki Aktar.exe\'de "🖥️ Uzaktan kontrol (bu PC)" bölümünden izin ver, mod seç (şifreyse şifre belirle).';
   b.disabled=!!neden;ip.textContent=neden;ip.classList.toggle('gizli',!neden);
@@ -1265,6 +1280,7 @@ if(masaustu){
     }
   };
   $('yerelKopya').onclick=()=>{const a=yerelAdresi();if(a)kopyala(a,'Adres kopyalandı');};
+  $('yerelKopya2').onclick=()=>{const a=yerelGuvenliAdresi();if(a)kopyala(a,'Adres kopyalandı');};
   $('yerelDiger').onclick=()=>{yerelIdx++;yerelGoster();};
 }
 

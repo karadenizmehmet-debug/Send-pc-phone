@@ -1,7 +1,7 @@
 {
   "name": "aktar",
   "productName": "Aktar",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Telefon ile PC arasında dosya gönder/al",
   "author": "Mehmet Karadeniz, 2026-2027",
   "main": "main.js",
@@ -20,7 +20,9 @@
       "icons/**",
       "node_modules/koffi/**",
       "yerel.js",
-      "node_modules/ws/**"
+      "node_modules/ws/**",
+      "node_modules/selfsigned/**",
+      "node_modules/node-forge/**"
     ],
     "win": {
       "target": [
@@ -43,13 +45,14 @@
     }
   },
   "devDependencies": {
+    "@electron/packager": "^18",
     "electron": "22.3.27",
     "electron-builder": "^24",
-    "@electron/packager": "^18",
     "resedit": "^2"
   },
   "dependencies": {
     "koffi": "^2.16.4",
+    "selfsigned": "^2.4.1",
     "ws": "^8.18.0"
   }
 }

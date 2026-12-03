@@ -3,6 +3,8 @@
 // http://IP:PORT sayfasını bu sunucudan açar ve dosyalar internete çıkmadan doğrudan PC'ye gider.
 // Sunucu veriyi yorumlamaz: telefon ile PC penceresi arasında çerçeve taşır.
 const http = require('http');
+const https = require('https');
+const selfsigned = require('selfsigned');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -21,7 +23,7 @@ const TURLER = {
 const IZINLI = /^\/(index\.html|manifest\.json|lib\/[\w.-]+\.js|icons\/[\w.-]+\.(png|ico))$/;
 
 const jeton = crypto.randomBytes(16).toString('hex');   // yalnızca PC penceresi bilir
-let sunucu = null, wss = null, port = 0;
+let sunucu = null, guvenli = null, wss = null, port = 0, guvenliPort = 0;
 let pc = null, kod = '', tel = null;
 const hatalar = new Map();   // ip -> {n, kilit}
 
@@ -81,7 +83,7 @@ function pcBagla(ws) {
   });
 }
 
-function telBagla(ws, ip, gelenKod) {
+function telBagla(ws, ip, gelenKod, sifreli) {
   const h = hatalar.get(ip) || { n: 0, kilit: 0 };
   if (Date.now() < h.kilit) { kapat(ws, 4005, 'kilit'); return; }
   if (!pc || !kod) { kapat(ws, 4004, 'pc-yok'); return; }
@@ -96,18 +98,41 @@ function telBagla(ws, ip, gelenKod) {
   tel = ws;
   ws.on('message', (veri, ikili) => { if (ikili) aktar(ws, pc, veri); });   // metin çerçeveleri yok sayılır
   ws.on('close', () => { if (tel === ws) { tel = null; yaz(pc, { ctl: 'koptu' }); } });
-  yaz(pc, { ctl: 'bagli', ip });
+  yaz(pc, { ctl: 'bagli', ip, guvenli: sifreli });
 }
 
-function dinle(p) {
+function dinle(p, secenek) {
   return new Promise((coz, red) => {
-    const s = http.createServer(dosyaGonder);
+    const s = secenek ? https.createServer(secenek, dosyaGonder) : http.createServer(dosyaGonder);
     s.once('error', red);
     s.listen(p, '0.0.0.0', () => { s.removeListener('error', red); coz(s); });
   });
 }
 
-async function baslat() {
+// Kendinden imzalı sertifika: bir kez üretilir, kullanıcı klasöründe saklanır (telefon uyarıyı bir kez kabul eder)
+function sertifika(dizin) {
+  const yol = dizin ? path.join(dizin, 'aktar-sertifika.json') : '';
+  try { if (yol) { const k = JSON.parse(fs.readFileSync(yol, 'utf8')); if (k.key && k.cert) return k; } } catch (e) { /* yeniden üret */ }
+  const p = selfsigned.generate([{ name: 'commonName', value: 'Aktar' }], { days: 3650, keySize: 2048, algorithm: 'sha256' });
+  const k = { key: p.private, cert: p.cert };
+  try { if (yol) fs.writeFileSync(yol, JSON.stringify(k)); } catch (e) { /* kaydedilemezse her açılışta yeniden üretilir */ }
+  return k;
+}
+
+function yukselt(req, soket, kafa) {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname !== '/ws') { soket.destroy(); return; }
+  const ip = temizIp(req.socket.remoteAddress);
+  wss.handleUpgrade(req, soket, kafa, (ws) => {
+    ws.on('error', () => {});
+    if (u.searchParams.get('r') === 'pc') {
+      if (yerelMi(req.socket.remoteAddress) && u.searchParams.get('j') === jeton) pcBagla(ws);
+      else kapat(ws, 4002, 'yetki');
+    } else telBagla(ws, ip, u.searchParams.get('kod') || '', !!req.socket.encrypted);
+  });
+}
+
+async function baslat(dizin) {
   if (sunucu) return bilgi();
   let s = null, son;
   for (let i = 0; i < PORT_SAYISI && !s; i++) {
@@ -116,26 +141,24 @@ async function baslat() {
   if (!s) { try { s = await dinle(0); } catch (e) { throw son || e; } }
   sunucu = s; port = s.address().port;
   wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
-  sunucu.on('upgrade', (req, soket, kafa) => {
-    const u = new URL(req.url, 'http://x');
-    if (u.pathname !== '/ws') { soket.destroy(); return; }
-    const ip = temizIp(req.socket.remoteAddress);
-    wss.handleUpgrade(req, soket, kafa, (ws) => {
-      ws.on('error', () => {});
-      if (u.searchParams.get('r') === 'pc') {
-        if (yerelMi(req.socket.remoteAddress) && u.searchParams.get('j') === jeton) pcBagla(ws);
-        else kapat(ws, 4002, 'yetki');
-      } else telBagla(ws, ip, u.searchParams.get('kod') || '');
-    });
-  });
+  sunucu.on('upgrade', yukselt);
   sunucu.on('error', () => {});
+  // Şifreli (https/wss) ikinci kapı: uzaktan kontrol yalnızca buradan açılır. Açılamazsa http çalışmaya devam eder.
+  try {
+    const k = sertifika(dizin);
+    for (let i = 1; i <= PORT_SAYISI && !guvenli; i++) {
+      try { guvenli = await dinle(port + i, k); } catch (e) { if (e.code !== 'EADDRINUSE') break; }
+    }
+    if (guvenli) { guvenliPort = guvenli.address().port; guvenli.on('upgrade', yukselt); guvenli.on('error', () => {}); }
+  } catch (e) { guvenli = null; guvenliPort = 0; }
   return bilgi();
 }
 
 function durdur() {
   if (wss) { wss.clients.forEach((c) => kapat(c, 1001, 'kapandi')); wss.close(); wss = null; }
   if (sunucu) { sunucu.close(); sunucu = null; }
-  pc = null; tel = null; kod = ''; port = 0;
+  if (guvenli) { guvenli.close(); guvenli = null; }
+  pc = null; tel = null; kod = ''; port = 0; guvenliPort = 0;
 }
 
 // Özel (LAN) IPv4 adresleri; sanal adaptörler sona
@@ -152,6 +175,6 @@ function adresler() {
   return liste.map(({ ad, ip }) => ({ ad, ip }));
 }
 
-function bilgi() { return { acik: !!sunucu, port, jeton, adresler: adresler() }; }
+function bilgi() { return { acik: !!sunucu, port, guvenliPort, jeton, adresler: adresler() }; }
 
 module.exports = { baslat, durdur, bilgi };
