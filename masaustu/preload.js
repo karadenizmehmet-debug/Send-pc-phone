@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('aktarMasaustu', {
   oturum: (acik, kim) => ipcRenderer.send('oturum', !!acik, String(kim || '')),
   one: (acik) => ipcRenderer.send('one', !!acik),
   ayar: (o) => ipcRenderer.send('ayar', o),
+  guvenlikDuvari: () => ipcRenderer.invoke('guvenlik-duvari'),
   bilgisayarAdi: () => ipcRenderer.invoke('bilgisayar-adi'),
   yerelAc: (acik) => ipcRenderer.invoke('yerel-ac', !!acik),
   dosyaAc: (yol, klasor) => ipcRenderer.invoke('dosya-ac', String(yol), !!klasor),

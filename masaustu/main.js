@@ -124,6 +124,16 @@ ipcMain.handle('dosya-ac', async (e, yol, klasor) => {
 });
 
 // Yerel ağ aktarımı: yalnızca ana pencere açıp kapatabilir
+// Windows güvenlik duvarı: telefonun yerel ağdan 8765-8776 portlarına gelmesine izin ver (yönetici onayı ister)
+ipcMain.handle('guvenlik-duvari', () => new Promise((coz) => {
+  if (process.platform !== 'win32') { coz(false); return; }
+  const prog = process.execPath.replace(/'/g, "''");
+  const komut = "/c netsh advfirewall firewall delete rule name=all program=\"" + prog + "\" & " +
+    'netsh advfirewall firewall delete rule name=AktarYerel & ' +
+    'netsh advfirewall firewall add rule name=AktarYerel dir=in action=allow protocol=TCP localport=8765-8776 profile=any';
+  const ps = "$p = Start-Process cmd -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '" + komut.replace(/'/g, "''") + "'; exit $p.ExitCode";
+  require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true }, (hata) => coz(!hata));
+}));
 ipcMain.handle('bilgisayar-adi', () => require('os').hostname());
 ipcMain.handle('yerel-ac', async (e, ac) => {
   if (!pencere || e.sender !== pencere.webContents) return null;
