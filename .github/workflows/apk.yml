@@ -26,6 +26,14 @@ jobs:
           cp ../index.html ../manifest.json www/
           cp -r ../lib ../icons www/
           npx cap sync android
+      - name: İmza anahtarını hazırla
+        env:
+          APK_ANAHTAR: ${{ secrets.APK_ANAHTAR }}
+        run: |
+          if [ -z "$APK_ANAHTAR" ]; then echo "::error::APK_ANAHTAR secret eksik: güncellemeler kurulamaz"; exit 1; fi
+          echo "ANAHTAR_SIFRE=${APK_ANAHTAR%%:*}" >> "$GITHUB_ENV"
+          echo "::add-mask::${APK_ANAHTAR%%:*}"
+          printf '%s' "${APK_ANAHTAR#*:}" | base64 -d > android-app/aktar.keystore
       - name: APK derle
         working-directory: android-app/android
         run: ./gradlew assembleDebug --no-daemon

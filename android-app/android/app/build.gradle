@@ -7,8 +7,11 @@ android {
         applicationId "tr.mehmetkaradeniz.aktar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Sürüm index.html'deki APP_VERSION'dan gelir (1.10.3 -> 11003): her yeni APK eskisinin üstüne kurulabilir
+        def surum = (new File(rootDir, "../../index.html").text =~ /APP_VERSION='([0-9.]+)'/)[0][1]
+        def p = surum.tokenize('.').collect { it as int }
+        versionCode p[0] * 10000 + p[1] * 100 + (p.size() > 2 ? p[2] : 0)
+        versionName surum
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,7 +19,18 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Her derleme aynı anahtarla imzalanır; imza değişirse Android güncellemeyi reddeder
+    signingConfigs {
+        aktar {
+            // Anahtar depoda tutulmaz: GitHub Actions APK_ANAHTAR secret'ından üretir
+            storeFile file("../../aktar.keystore")
+            storePassword System.getenv("ANAHTAR_SIFRE") ?: ""
+            keyAlias "aktar"
+            keyPassword System.getenv("ANAHTAR_SIFRE") ?: ""
+        }
+    }
     buildTypes {
+        debug { if (file("../../aktar.keystore").exists()) signingConfig signingConfigs.aktar }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
