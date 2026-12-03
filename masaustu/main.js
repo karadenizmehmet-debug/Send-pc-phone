@@ -124,6 +124,7 @@ ipcMain.handle('dosya-ac', async (e, yol, klasor) => {
 });
 
 // Yerel ağ aktarımı: yalnızca ana pencere açıp kapatabilir
+ipcMain.handle('bilgisayar-adi', () => require('os').hostname());
 ipcMain.handle('yerel-ac', async (e, ac) => {
   if (!pencere || e.sender !== pencere.webContents) return null;
   try {

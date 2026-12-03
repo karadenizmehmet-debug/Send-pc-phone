@@ -198,7 +198,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.9.2';
+const APP_VERSION='1.10.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -247,14 +247,23 @@ let peer=null, aktif=null, baglaniyor=false;
 let yerelSayfa=false;   // sayfa PC'deki Aktar'dan (http://IP:PORT) açıldıysa true: yalnızca yerel ağ kullanılır
 let benimKod = localStorage.getItem('aktarKod') || rastgeleKod();
 
-function etiket(k){return k.tur==='role'?' (aktarıcı üzerinden)':k.tur==='yerel'?(k.guvenli?' (yerel ağ, şifreli)':' (yerel ağ)'):'';}
+function etiket(k){return k.tur==='yerel'?' · aynı ağ':' · internet';}
+function kimlik(k){return k.ad||k.karsi;}
+async function cihazAdi(){
+  try{
+    if(NATIVE){const b=await Capacitor.Plugins.Device.getInfo();return (b.name||b.model||'Telefon').slice(0,40);}
+    if(window.aktarMasaustu)return (await window.aktarMasaustu.bilgisayarAdi()).slice(0,40);
+  }catch{}
+  return /Android|iPhone/i.test(navigator.userAgent)?'Telefon':'Tarayıcı';
+}
 function bagliOldu(k){
   aktif=k;baglaniyor=false;
-  durum('Bağlı: '+k.karsi+etiket(k),'bagli');
+  durum('Bağlı: '+kimlik(k)+etiket(k),'bagli');
   $('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
   $('baglanBtn').disabled=false;
   bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':k.tur==='yerel'?'Bağlandı (yerel ağ)':'Bağlantı kuruldu');
   karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
+  cihazAdi().then(a=>k.gonder({t:'ad',ad:a}).catch(()=>{}));
   ekranAcikTut(true);
 }
 function baglantiBitti(k){
@@ -895,6 +904,8 @@ function gelenIptal(g,benden){
 function veriGeldi(d,k){
   if(!d||typeof d!=='object')return;
   if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');return;}
+  if(d.t==='ad'){k.ad=String(d.ad||'').slice(0,40)||k.ad;if(aktif===k&&$('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+kimlik(k)+etiket(k),'bagli');return;}
+  if(d.t==='kes'){localStorage.removeItem('aktarYerelOturum');baglantiBitti(k);try{k.kapat();}catch{}return;}
   if(typeof d.t==='string'&&(d.t==='yetenek'||d.t.startsWith('uk-'))){ukMesaj(d,k);return;}
   if(d.t==='metin'){metinSatiri('⬇️ Gelen metin',String(d.v2??d.v));bildir('Metin geldi');return;}
   if(d.t==='iptal'){
@@ -1032,7 +1043,12 @@ function metinSatiri(baslik,m){
 $('baglanBtn').onclick=()=>baglan($('kodGir').value);
 $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.value);});
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
-$('kopBtn').onclick=()=>{localStorage.removeItem('aktarYerelOturum');if(aktif)aktif.kapat();};
+$('kopBtn').onclick=()=>{
+  const k=aktif;if(!k)return;
+  localStorage.removeItem('aktarYerelOturum');
+  // karşıya haber ver, ama cevap beklemeden yerelde hemen bitir (ölü bağlantı takılı bırakmasın)
+  Promise.race([k.gonder({t:'kes'}).catch(()=>{}),new Promise(r=>setTimeout(r,400))]).finally(()=>{try{k.kapat();}catch{}baglantiBitti(k);});
+};
 $('linkBtn').onclick=()=>kopyala(linkHedef||uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
 $('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;benimKod=rastgeleKod();peerBaslat();};
 window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
@@ -1097,7 +1113,7 @@ async function ukIstekGeldi(d,k){
     ukYanlis=0;
   }else{
     masaustu.one(true);
-    const c=await modalAc({baslik:'Uzaktan kontrol isteği',metin:k.karsi+' kodlu cihaz bu bilgisayarı uzaktan kontrol etmek istiyor. İzin verirsen ekranını görecek, fare ve klavyeyi kullanabilecek.',evet:'İzin ver',hayir:'Reddet',sure:30});
+    const c=await modalAc({baslik:'Uzaktan kontrol isteği',metin:kimlik(k)+' adlı cihaz bu bilgisayarı uzaktan kontrol etmek istiyor. İzin verirsen ekranını görecek, fare ve klavyeyi kullanabilecek.',evet:'İzin ver',hayir:'Reddet',sure:30});
     masaustu.one(false);
     if(!c.ok)return red('PC\'deki kullanıcı izin vermedi.');
   }
@@ -1111,8 +1127,8 @@ async function ukBaslat(k){
     chromeMediaSource:'desktop',chromeMediaSourceId:kaynak.id,maxWidth:kaynak.w,maxHeight:kaynak.h,maxFrameRate:15}}});
   const video=document.createElement('video');video.muted=true;video.srcObject=akis;await video.play();
   const o={k,akis,video,durdu:false,n:0,ack:null,zorla:true};
-  ukOturum=o;masaustu.oturum(true,k.karsi);
-  durum('Uzaktan kontrol ediliyor: '+k.karsi,'hata');
+  ukOturum=o;masaustu.oturum(true,kimlik(k));
+  durum('Uzaktan kontrol ediliyor: '+kimlik(k),'hata');
   await k.gonder({t:'uk-tamam'});
   ukDongu(o);
 }
@@ -1123,7 +1139,7 @@ function ukDurdur(karsiyaBildir){
   o.akis.getTracks().forEach(t=>t.stop());
   o.ack&&o.ack();
   masaustu.oturum(false);
-  if(aktif===o.k){durum('Bağlı: '+o.k.karsi+etiket(o.k),'bagli');
+  if(aktif===o.k){durum('Bağlı: '+kimlik(o.k)+etiket(o.k),'bagli');
     if(karsiyaBildir)o.k.gonder({t:'uk-bitir'}).catch(()=>{});}
   bildir('Uzaktan kontrol bitti');
 }
@@ -1419,10 +1435,19 @@ async function guncellemeBak(){
     const say=x=>x.split('.').map(Number);
     const yeni=v&&a&&say(v).some((n,i)=>n!==say(APP_VERSION)[i]&&(n>(say(APP_VERSION)[i]||0))&&say(v).slice(0,i).every((m,k)=>m===say(APP_VERSION)[k]));
     if(!yeni)return;
-    $('guncelle').querySelector('span').textContent='Yeni sürüm '+v+' var';
-    const b=$('yenileBtn');b.textContent='Güncelle';
-    b.onclick=()=>{if(NATIVE)Capacitor.Plugins.Browser.open({url:a.browser_download_url});else window.open(a.browser_download_url);};
-    $('guncelle').style.display='flex';
+    const kutu=$('guncelle'),yazi=kutu.querySelector('span'),b=$('yenileBtn');
+    kutu.style.display='flex';
+    if(!NATIVE){yazi.textContent='Yeni sürüm '+v+' var';b.textContent='İndir';b.onclick=()=>window.open(a.browser_download_url);return;}
+    // APK: kendisi indirir, Android kurulum ekranını açar
+    b.style.display='none';yazi.textContent='Yeni sürüm '+v+' indiriliyor…';
+    const U=Capacitor.Plugins.ApkUpdater;
+    U.addListener('ilerleme',o=>{yazi.textContent='Yeni sürüm '+v+' indiriliyor %'+o.yuzde;});
+    try{await U.install({url:a.browser_download_url});yazi.textContent='Kurulum ekranında "Güncelle"ye bas';}
+    catch(e){
+      b.style.display='';b.textContent='Tekrar dene';sonDenetim=0;
+      yazi.textContent=String(e&&e.message)==='izin'?'Açılan ekranda "Bu kaynaktan izin ver"i aç, geri dönüp Tekrar dene\'ye bas':'İndirilemedi';
+      b.onclick=()=>{b.style.display='none';guncellemeBak();};
+    }
   }catch{}
 }
 if(NATIVE||window.aktarMasaustu){guncellemeBak();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')guncellemeBak();});}

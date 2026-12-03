@@ -77,7 +77,7 @@ function pcBagla(ws) {
     if (c.ctl === 'kod' && /^\d{6}$/.test(c.kod)) kod = c.kod;
     else if (c.ctl === 'kabul' && tel) yaz(tel, { ctl: 'hazir', ad: 'PC' });
     else if (c.ctl === 'ret' && tel) kapat(tel, 4003, 'mesgul');
-    else if (c.ctl === 'kapat' && tel) kapat(tel, 1000, 'kapat');
+    else if (c.ctl === 'kapat' && tel) { const t = tel; kapat(t, 1000, 'kapat'); setTimeout(() => { try { t.terminate(); } catch (e) { /* kapalı */ } }, 500); }
   });
   ws.on('close', () => {
     if (pc === ws) { pc = null; kod = ''; if (tel) kapat(tel, 4004, 'pc-yok'); }
