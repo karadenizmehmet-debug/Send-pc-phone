@@ -207,7 +207,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.11.0';
+const APP_VERSION='1.12.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -215,6 +215,11 @@ const ROLE_DENEME = 4;              // başarısız parça kaç kez yeniden dene
 const ROLE_HAT = 3;                 // aktarıcıda paralel hat (3 gönderme + 3 dinleme = tarayıcının 6 bağlantı sınırı)
 const TAMPON_SINIRI = 4 * 1024 * 1024;
 const P2P_BEKLEME = 15000;          // doğrudan bağlantı için bekleme süresi (TURN dahil)
+const P2P_BEKLEME_KISA = 6000;      // bu koda geçen sefer aktarıcıyla bağlanıldıysa doğrudan yolu bu kadar dene
+const SESSIZ_SINIR = 20000;         // doğrudan bağlantıda karşıdan bu kadar süre ses gelmezse bağlantı ölmüştür
+const KUTU_YENILE = 40000;          // aktarıcıda boş bekleyen dinleme isteği bu sürede yenilenir (NAT sessizce düşürür)
+const OTURUM_OMRU = 12*3600*1000;     // kopan oturuma bu süre içinde kendiliğinden geri dönülür
+const OTO_ARALIK = [500,2000,4000,8000,15000,20000,30000,30000];
 const ROLE_SUNUCU = 'https://ppng.io/';
 const ROLE_YOL = 'aktar-mk/';
 
@@ -261,7 +266,7 @@ const CIHAZ=(()=>{let c=localStorage.getItem('aktarCihaz');if(!c){c=kimlik();loc
 // Karşıdan aynı cihaz yeniden geldiyse eski (kopmuş ama henüz fark edilmemiş) oturumu kapat
 function ayniCihazsaBirak(cihaz){
   if(!cihaz||!aktif||aktif.cihaz!==cihaz)return false;
-  const eski=aktif;try{eski.kapat();}catch{}baglantiBitti(eski);return true;
+  const eski=aktif;try{(eski.tur==='role'?eski.dus:eski.kapat)();}catch{}baglantiBitti(eski);return true;
 }
 
 function etiket(k){return k.tur==='yerel'||k.yerelYol?' · aynı ağ':' · internet';}
@@ -273,24 +278,78 @@ async function cihazAdi(){
   }catch{}
   return /Android|iPhone/i.test(navigator.userAgent)?'Telefon':'Tarayıcı';
 }
+// ---------- Oturumu sürdürme ----------
+// Bağlanan taraf (genelde telefon) oturumu hatırlar: uygulama kapanır, ekran kilitlenir ya da ağ değişirse
+// kendiliğinden geri bağlanır. "Bağlantıyı kes" iki taraftan da oturumu bitirir.
+let otoZaman=null, otoDeneme=0, otoSurec=false, kodRed=false;
+function oturumVar(){const z=+localStorage.getItem('aktarOturum')||0;return !!z&&Date.now()-z<OTURUM_OMRU;}
+function oturumTazele(){if(aktif&&aktif.baslatan)localStorage.setItem('aktarOturum',String(Date.now()));}
+function oturumBitir(){localStorage.removeItem('aktarOturum');clearTimeout(otoZaman);otoZaman=null;otoDeneme=0;otoSurec=false;kodRed=false;ukDevam=null;}
+setInterval(oturumTazele,20000);
+function otoPlanla(ms){
+  clearTimeout(otoZaman);otoZaman=null;
+  if(aktif||!oturumVar())return false;
+  if(otoDeneme>=OTO_ARALIK.length)return false;
+  otoZaman=setTimeout(otoBaglan,ms??OTO_ARALIK[otoDeneme]);
+  return true;
+}
+function otoBaglan(){
+  otoZaman=null;
+  const kod=localStorage.getItem('aktarSonKod');
+  if(aktif||baglaniyor||!kod||!oturumVar())return;
+  if(document.visibilityState!=='visible'&&!masaustu0())return;   // öne gelince yeniden başlar
+  otoDeneme++;otoSurec=true;
+  // Son bağlantı internettense önce internet: her seferinde ağ taramasını bekleme. Sırayla iki yol da denenir.
+  const internet=localStorage.getItem('aktarSonTur')!=='yerel';
+  if(NATIVE&&!yerelSayfa&&internet===(otoDeneme%2===1))agCoz().then(()=>internetBaglan(kod));
+  else baglan(kod);
+}
+// Bağlantı denemesi başarısız. kalici: yeniden denemenin yararı yok (kod yanlış, kilit)
+function baglanamadi(mesaj,kalici){
+  baglaniyor=false;$('baglanBtn').disabled=false;
+  if(kalici||kodRed){if(kodRed&&!kalici)mesaj='Kod yanlış ya da PC\'nin kodu değişmiş. PC\'deki kodu gir.';kodRed=false;oturumBitir();durum(mesaj,'hata');return;}
+  if(otoSurec&&otoPlanla()){durum('Yeniden bağlanılıyor ('+otoDeneme+'/'+OTO_ARALIK.length+')…','bekliyor');return;}
+  otoSurec=false;durum(mesaj,'hata');
+}
+// Uygulama öne geldi ya da ağ değişti: eski bağlantılar ölmüş olabilir, hemen denetle
+let gizliBas=0;
+function uyandi(){
+  const uzak=gizliBas?Date.now()-gizliBas:0;gizliBas=0;
+  if(yerelSayfa===false&&peer&&(uzak>10000||!navigator.onLine||peer.disconnected||peer.destroyed))peerYenile();
+  if(uzak>3000)kutular.forEach(d=>d.yenile());
+  otoDeneme=0;
+  if(aktif){if(aktif.kontrol)aktif.kontrol();}
+  else if(!baglaniyor&&oturumVar()){durum('Yeniden bağlanılıyor…','bekliyor');otoSurec=true;otoPlanla(300);}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){gizliBas=Date.now();oturumTazele();}else uyandi();});
+window.addEventListener('online',()=>{kutular.forEach(d=>d.yenile());peerYenile();setTimeout(()=>{if(aktif){if(aktif.kontrol)aktif.kontrol();}else{otoDeneme=0;otoPlanla(500);}},1500);});
+// PC uykudan uyandıysa saat sıçrar: sunucu bağlantıları ölmüştür
+let sonTik=Date.now();
+setInterval(()=>{const s=Date.now(),fark=s-sonTik;sonTik=s;if(fark>45000&&document.visibilityState==='visible'&&!yerelSayfa){kutular.forEach(d=>d.yenile());peerYenile();}},10000);
+
 function bagliOldu(k){
   aktif=k;baglaniyor=false;
+  clearTimeout(otoZaman);otoZaman=null;otoDeneme=0;otoSurec=false;kodRed=false;
+  if(k.tur==='role'){const e=erken.splice(0);setTimeout(()=>e.forEach(x=>{if(Date.now()-x.t<20000)kutuMesaji(x.buf);}),0);}
+  if(k.baslatan){localStorage.setItem('aktarSonTur',k.tur);localStorage.setItem('aktarSonBagli',localStorage.getItem('aktarSonKod')||'');oturumTazele();}
   durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');
   $('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
   $('baglanBtn').disabled=false;
   bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':k.tur==='yerel'?'Bağlandı (yerel ağ)':'Bağlantı kuruldu');
   karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
-  cihazAdi().then(a=>k.gonder({t:'ad',ad:a}).catch(()=>{}));
+  cihazAdi().then(a=>k.gonder({t:'ad',ad:a,cihaz:CIHAZ}).catch(()=>{}));
   ekranAcikTut(true);
 }
 function baglantiBitti(k){
   if(aktif!==k)return;
   aktif=null;
+  ukKoptu(k);
   ukDurdur(false);ukIzleyiciKapat(false);karsiYetenek=null;ukBtnGuncelle();
   durum('Bağlantı kapandı — hazır','bekliyor');
   $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');if(!yerelSayfa)$('kodKart').classList.remove('gizli');
   gelenler.forEach(g=>{if(!g.bitti){g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';g.ui.bitir();}});
   ekranAcikTut(false);
+  if(k.baslatan&&oturumVar()){otoSurec=true;if(otoPlanla())durum('Bağlantı koptu, yeniden bağlanılıyor…','bekliyor');}
 }
 
 // Bağlıyken telefon ekranı kapanmasın (ekran kapanınca tarayıcı aktarımı durdurur)
@@ -323,47 +382,79 @@ async function iceSunuculari(){
   ];
 }
 
+// Sunucudaki kaydın anahtarı: aynı anahtarla gelen, kopmuş eski kaydın yerine hemen geçer.
+// (Anahtar her açılışta değişirse sunucu "kod kullanımda" der ve PC'nin kodu değişir, telefon eski kodla bulamaz.)
+const SINYAL_ANAHTAR=(()=>{const d=NATIVE||window.aktarMasaustu?localStorage:sessionStorage;   // tarayıcıda sekme başına
+  let a=d.getItem('aktarSinyal');if(!a){a=kimlik().replace(/\W/g,'');d.setItem('aktarSinyal',a);}return a;})();
+let peerZaman=null, peerNesil=0, kodDolu=0;
+function peerPlanla(ms){clearTimeout(peerZaman);peerZaman=setTimeout(peerSagla,ms);}   // tek zamanlayıcı: üst üste kurulum olmaz
+function peerSagla(){
+  if(yerelSayfa||(peer&&peer.open))return;
+  if(peer&&!peer.destroyed&&peer.disconnected){try{peer.reconnect();peerPlanla(15000);return;}catch{}}
+  // Açık doğrudan (P2P) oturum peer nesnesine bağlı: yok etmek oturumu da kapatır, bekle
+  if(aktif&&aktif.tur==='p2p'&&peer&&!peer.destroyed){peerPlanla(15000);return;}
+  peerBaslat();
+}
+// Sunucu bağlantısını tazele (açık görünse de ölmüş olabilir). Açık P2P oturumu etkilenmez.
+function peerYenile(){
+  if(yerelSayfa||!peer)return;
+  if(!peer.destroyed&&!peer.disconnected&&peer.open)try{peer.disconnect();}catch{}
+  peerPlanla(100);
+}
 async function peerBaslat(){
-  // Açık doğrudan (P2P) oturum peer nesnesine bağlı: yok etmek oturumu da kapatır. Sadece sunucuya yeniden bağlan.
-  if(aktif&&aktif.tur==='p2p'&&peer&&!peer.destroyed){if(peer.disconnected)try{peer.reconnect();}catch{}return;}
-  if(peer){peer.destroy();}
-  if(!aktif&&!baglaniyor&&Date.now()-hataZamani>10000)durum('Sunucuya bağlanıyor…','bekliyor');   // bağlıyken ya da yeni hata yazısını ezme
+  const nesil=++peerNesil;clearTimeout(peerZaman);
+  if(peer){const e=peer;peer=null;e.destroy();}
+  if(!aktif&&!baglaniyor&&!otoSurec&&Date.now()-hataZamani>10000)durum('Sunucuya bağlanıyor…','bekliyor');   // bağlıyken ya da yeni hata yazısını ezme
   $('benimKod').textContent=benimKod;
   yerelKodBildir();yerelGoster();
   let ice;try{ice=await iceSunuculari();}catch(e){console.warn('ice',e);}
-  peer=new Peer(ON_EK+benimKod,{debug:1,...(ice?{config:{iceServers:ice}}:{})});
-  peer.on('open',()=>{
+  if(nesil!==peerNesil)return;
+  const p=peer=new Peer(ON_EK+benimKod,{debug:1,token:SINYAL_ANAHTAR,...(ice?{config:{iceServers:ice}}:{})});
+  peerPlanla(15000);   // bu sürede açılamazsa yeniden dene
+  p.on('open',()=>{
+    if(p!==peer)return;
+    clearTimeout(peerZaman);kodDolu=0;
     localStorage.setItem('aktarKod',benimKod);
-    qrCiz(uygulamaAdresi()+'?k='+benimKod);
-    if(!aktif&&!baglaniyor) durum('Hazır — bağlantı bekleniyor','bekliyor');
+    if(!masaustu0())qrCiz(uygulamaAdresi()+'?k='+benimKod);else yerelGoster();
+    if(!aktif&&!baglaniyor&&!otoSurec) durum('Hazır — bağlantı bekleniyor','bekliyor');
     gelenKutusuBaslat();
     otomatikBaglan();
   });
-  peer.on('connection',c=>{
+  p.on('connection',c=>{
     ayniCihazsaBirak(c.metadata&&c.metadata.cihaz);
     if(aktif||baglaniyor){c.on('open',()=>{c.send({t:'mesgul'});setTimeout(()=>c.close(),500);});return;}
     p2pKur(c);
   });
-  peer.on('disconnected',()=>{if(!peer.destroyed)setTimeout(()=>{try{peer.reconnect();}catch{}},2000);});
-  peer.on('error',e=>{
+  p.on('disconnected',()=>{if(p===peer)peerPlanla(kodDolu?5000:2000);});
+  p.on('error',e=>{
+    if(p!==peer)return;
     if(e.type==='unavailable-id'){
-      if(aktif&&aktif.tur==='role'){setTimeout(peerBaslat,5000);return;}   // aktarıcı oturumu bu koda bağlı: kodu değiştirme, sunucu eski kaydı silince yeniden dene
-      benimKod=rastgeleKod();peerBaslat();return;}
-    if(e.type==='peer-unavailable'){baglaniyor=false;durum('Kod bulunamadı — diğer cihazda sayfa açık mı?','hata');$('baglanBtn').disabled=false;return;}
-    if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){
-      if(!aktif&&!baglaniyor&&Date.now()-hataZamani>10000){if(yerelHazir())durum('İnternet yok — yerel ağ hazır, bağlantı bekleniyor','bekliyor');else durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');}
-      setTimeout(()=>{if(aktif&&aktif.tur==='p2p'){try{peer.reconnect();}catch{}}else peerBaslat();},4000);return;}   // açık P2P oturumunu sinyal sunucusu hatasında yıkma
+      // Sunucu kopan eski kaydı en geç ~1 dk'da siler. PC'nin kodu değişirse telefon bulamaz: önce aynı kodla bekle
+      if((masaustu0()||aktif)&&++kodDolu<=14){peerPlanla(5000);return;}
+      kodDolu=0;benimKod=rastgeleKod();peerBaslat();return;}
+    if(e.type==='peer-unavailable'){if(p2pYok)p2pYok();return;}
+    if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){
+      if(!aktif&&!baglaniyor&&!otoSurec&&Date.now()-hataZamani>10000){if(yerelHazir())durum('İnternet yok — yerel ağ hazır, bağlantı bekleniyor','bekliyor');else durum('Sunucuya ulaşılamadı, tekrar deneniyor…','hata');}
+      peerPlanla(4000);return;}
     console.warn('peer hata',e.type);
   });
 }
+// TURN kimliği 24 saat geçerli: günlerce açık kalan PC'de tazele
+setInterval(async()=>{try{const ice=await iceSunuculari();if(peer&&!peer.destroyed&&peer.options.config)peer.options.config.iceServers=ice;}catch{}},6*3600*1000);
 
 function p2pKur(c,acilinca){
-  let k=null;
+  let k=null, nabiz=null, nabizVar=false, iptal=false;
+  const kapandi=()=>{clearInterval(nabiz);if(k)baglantiBitti(k);};
+  c.vazgec=()=>{iptal=true;try{c.close();}catch{}};
   c.on('open',()=>{
-    if(aktif){c.close();return;}
-    k={tur:'p2p',karsi:c.peer.replace(ON_EK,''),cihaz:c.metadata&&c.metadata.cihaz,parca:P2P_PARCA,esZamanli:1,
+    if(aktif||iptal){c.close();return;}
+    k={tur:'p2p',karsi:c.peer.replace(ON_EK,''),cihaz:acilinca?null:c.metadata&&c.metadata.cihaz,baslatan:!!acilinca,parca:P2P_PARCA,esZamanli:1,
+      sonAlim:Date.now(),
       async gonder(o){await tamponBosalsin(c);if(!c.open)throw new Error('kapalı');c.send(o);},
-      kapat(){c.close();}};
+      kontrol(){setTimeout(()=>{if(aktif===k&&nabizVar&&Date.now()-k.sonAlim>SESSIZ_SINIR)k.kapat();},1500);},   // önce bekleyen mesajlar işlensin
+      kapat(){c.close();kapandi();}};
+    // Nabız: karşı taraf da nabız gönderiyorsa (yeni sürüm) sessizlik = ölü bağlantı. WebRTC'nin fark etmesini (~30 sn) bekleme
+    nabiz=setInterval(()=>{if(aktif!==k)return;try{if(c.open)c.send({t:'nb'});}catch{}k.kontrol();},5000);
     acilinca&&acilinca();
     bagliOldu(k);
     // WebRTC aynı ağ içinden doğrudan geçiyorsa (iki uç da yerel adres) "aynı ağ" yaz
@@ -374,8 +465,7 @@ function p2pKur(c,acilinca){
       if(l&&u&&l.candidateType==='host'&&u.candidateType==='host'&&aktif===k){k.yerelYol=true;if($('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');}
     }catch{}},1500);
   });
-  c.on('data',d=>veriGeldi(d,k));
-  const kapandi=()=>{if(k)baglantiBitti(k);};
+  c.on('data',d=>{if(!k)return;k.sonAlim=Date.now();if(d&&d.t==='nb'){nabizVar=true;return;}veriGeldi(d,k);});
   c.on('close',kapandi);c.on('error',kapandi);
   return c;
 }
@@ -383,7 +473,7 @@ function p2pKur(c,acilinca){
 function tamponBosalsin(c){
   const dc=c.dataChannel;
   if(!dc||dc.bufferedAmount<TAMPON_SINIRI)return Promise.resolve();
-  return new Promise(r=>{dc.bufferedAmountLowThreshold=TAMPON_SINIRI/4;const f=()=>{dc.removeEventListener('bufferedamountlow',f);r();};dc.addEventListener('bufferedamountlow',f);});
+  return new Promise(r=>{dc.bufferedAmountLowThreshold=TAMPON_SINIRI/4;const f=()=>{dc.removeEventListener('bufferedamountlow',f);dc.removeEventListener('close',f);r();};dc.addEventListener('bufferedamountlow',f);dc.addEventListener('close',f);});   // kapanınca da bırak: gönderme kuyruğu takılmasın
 }
 
 function baglan(kod){
@@ -403,7 +493,7 @@ function baglan(kod){
       const liste=a[0]?[a[0]]:await lanBul(agl);
       if(liste.length)yerelBaglan(kod,liste[0],a[1]||'',liste.slice(1));
       else{await agCoz();baglaniyor=false;internetBaglan(kod);}
-    })();
+    })().catch(e=>{console.warn(e);baglanamadi('Bağlantı kurulamadı');});
     return;
   }
   if(kod===benimKod){bildir('Bu, bu cihazın kendi kodu');return;}
@@ -414,25 +504,29 @@ function baglan(kod){
     let n=0;const t=setInterval(()=>{
       if(aktif){clearInterval(t);return;}
       if(peer&&peer.open){clearInterval(t);baglaniyor=false;internetBaglan(kod);}
-      else if(++n>=24){clearInterval(t);baglaniyor=false;$('baglanBtn').disabled=false;durum('Bağlanılamadı: aynı ağda bulunamadı, internet de yok','hata');}
+      else if(++n>=24){clearInterval(t);baglanamadi('Bağlanılamadı: aynı ağda bulunamadı, internet de yok');}
     },500);
     return;
   }
   baglaniyor=true;
   durum(NATIVE?'İnternetten bağlanılıyor…':'Bağlanıyor…','bekliyor');$('baglanBtn').disabled=true;
   localStorage.setItem('aktarSonKod',kod);
-  let acildi=false;
-  const c=p2pKur(peer.connect(ON_EK+kod,{reliable:true,metadata:{cihaz:CIHAZ}}),()=>{acildi=true;});
-  setTimeout(()=>{
-    if(acildi||aktif||!baglaniyor)return;
-    try{c.close();}catch{}
-    roleIleBaglan(kod);
-  },P2P_BEKLEME);
+  let bitti=false;
+  const c=p2pKur(peer.connect(ON_EK+kod,{reliable:true,metadata:{cihaz:CIHAZ}}),()=>{bitti=true;p2pYok=null;clearTimeout(z);});
+  const roleGec=bulunamadi=>{
+    if(bitti||aktif||!baglaniyor)return;
+    bitti=true;p2pYok=null;clearTimeout(z);c.vazgec();
+    roleIleBaglan(kod,bulunamadi);
+  };
+  p2pYok=()=>roleGec(true);   // sunucu "bu kod yok" dedi: PC'nin sunucu kaydı kopmuş olabilir, aktarıcıyı dene
+  const z=setTimeout(roleGec,localStorage.getItem('aktarSonTur')==='role'&&localStorage.getItem('aktarSonBagli')===kod?P2P_BEKLEME_KISA:P2P_BEKLEME);
 }
+let p2pYok=null;
 
 function otomatikBaglan(){
   const k=new URLSearchParams(location.search).get('k');
-  if(k&&!aktif){history.replaceState(null,'',location.pathname);$('kodGir').value=k;baglan(k);}
+  if(k&&!aktif){history.replaceState(null,'',location.pathname);$('kodGir').value=k;oturumBitir();baglan(k);}
+  else if(!aktif&&!baglaniyor&&!otoZaman&&oturumVar()){otoSurec=true;durum('Yeniden bağlanılıyor…','bekliyor');otoPlanla(100);}   // uygulama yeniden açıldı: son oturuma dön
 }
 
 // ---------- Yerel ağ (aynı Wi-Fi/hotspot: internet gerekmez) ----------
@@ -470,7 +564,7 @@ function yerelNesnesi(ws,karsi,kapat,guvenli){
 }
 
 // Telefon tarafı: varsayılan olarak sayfanın geldiği PC'ye bağlanır. host/yedek: uygulama içinden QR okutulunca başka bir PC'ye.
-let lanAtla=false, yenidenSayac=0, mesgulSayac=0;
+let lanAtla=false, mesgulSayac=0;
 // APK: Wi-Fi'de internet yoksa Android trafiği mobil veriden yollar; yerel denemede uygulamayı Wi-Fi'ye bağla
 let wifiVar=true;   // APK: telefon bir Wi-Fi'ye bağlı ya da hotspot açık mı (değilse yerel ağ hiç denenmez)
 async function agWifi(){
@@ -480,7 +574,7 @@ async function agWifi(){
   wifiVar=!!(w&&w.wifi)||l.length>0;
   return l.map(x=>String(x.ip).split('.').slice(0,3).join('.'));
 }
-if(NATIVE&&Capacitor.Plugins.Ag)try{Capacitor.Plugins.Ag.addListener('wifiGitti',()=>{wifiVar=false;});}catch{}
+if(NATIVE&&Capacitor.Plugins.Ag)try{Capacitor.Plugins.Ag.addListener('wifiGitti',()=>{wifiVar=false;if(aktif&&aktif.tur==='yerel')aktif.dus();});}catch{}
 // ---------- APK: elle PC adresi ve ağ testi ----------
 function ipDuzelt(v){const m=String(v||'').trim().match(/^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?$/);return m?m[1]+':'+(m[2]||8765):null;}
 async function yoklaAyrinti(host){
@@ -513,7 +607,7 @@ if(NATIVE){
   $('pcIpBtn').onclick=()=>{
     const h=ipDuzelt($('pcIp').value);if(!h){bildir('Adresi 192.168.1.20 biçiminde yaz');return;}
     if(($('kodGir').value||'').replace(/\D/g,'').length!==6){bildir('Önce PC\'deki 6 haneli kodu yaz');$('kodGir').focus();return;}
-    localStorage.setItem('aktarYerelAdres',h+'|');baglan($('kodGir').value);
+    localStorage.setItem('aktarYerelAdres',h+'|');oturumBitir();baglan($('kodGir').value);
   };
   $('taniBtn').onclick=agTesti;
   $('taniKopya').onclick=()=>kopyala(taniMetin,'Test sonucu kopyalandı');
@@ -531,7 +625,8 @@ async function aktarVarMi(ip){
   try{await fetch('http://'+ip+':8765/yerel.json',{mode:'no-cors',signal:c.signal,cache:'no-store'});return true;}catch{return false;}finally{clearTimeout(t);}
 }
 async function lanBul(ekle=[]){
-  const ag=[...new Set([...ekle,await kendiAgi(),'192.168.1','192.168.0','192.168.43','192.168.7','172.20.10'].filter(Boolean))];
+  const kendi=[...ekle,await kendiAgi()].filter(Boolean);
+  const ag=[...new Set(kendi.length?kendi:['192.168.1','192.168.0','192.168.43','192.168.7','172.20.10'])];   // telefonun ağı biliniyorsa yalnızca onu tara (internete geçiş gecikmesin)
   for(const a of ag){
     const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1)),bulunan=[];
     await Promise.all(Array.from({length:128},async()=>{while(adaylar.length){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan.push(ip+':8765');}}));
@@ -545,37 +640,41 @@ function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
   const sifreli=duz||(yedek?true:location.protocol==='https:');
   const ws=new WebSocket((duz||!sifreli?'ws://':'wss://')+host+'/ws?r=tel&kod='+kod+'&c='+encodeURIComponent(CIHAZ)+(duz?'&sc=1':''));
   ws.binaryType='arraybuffer';
-  let k=null, sonPong=Date.now(), pongVar=false;
+  let k=null, sonPong=Date.now(), pongVar=false, bitti=false;
+  // Ölü bağlantıda ws.close() yanıt bekler, onclose dakikalarca gelmeyebilir: hemen bitir
+  const dus=()=>{try{ws.close();}catch{}kapandi({reason:''});};
   const nabiz=setInterval(()=>{
     if(ws.readyState!==1)return;
-    if(pongVar&&Date.now()-sonPong>20000){try{ws.close();}catch{}return;}   // karşıdan ses yok: bağlantı ölü
+    if(pongVar&&Date.now()-sonPong>20000){dus();return;}   // karşıdan ses yok: bağlantı ölü
     try{ws.send(JSON.stringify({ctl:'ping'}));}catch{}
   },8000);
-  const zaman=setTimeout(()=>{if(!k)try{ws.close();}catch{}},yedek||donus?3500:YEREL_BEKLEME);
+  const zaman=setTimeout(()=>{if(!k)dus();},yedek||donus?3500:YEREL_BEKLEME);
   ws.onmessage=e=>{
     if(typeof e.data==='string'){
       let c;try{c=JSON.parse(e.data);}catch{return;}
       if(c.ctl==='pong'){sonPong=Date.now();pongVar=true;return;}
       if(c.ctl==='hazir'&&!k){
-        clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);
-        yenidenSayac=0;mesgulSayac=0;localStorage.setItem('aktarYerelOturum','1');if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
+        if(bitti)return;
+        clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);k.baslatan=true;k.dus=dus;
+        k.kontrol=()=>{const t=Date.now();try{ws.send(JSON.stringify({ctl:'ping'}));}catch{}setTimeout(()=>{if(aktif===k&&sonPong<t)dus();},4000);};
+        mesgulSayac=0;if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
       }
       return;
     }
     if(!k)return;
     try{veriGeldi(yerelCoz(e.data),k);}catch(err){console.warn('yerel çerçeve',err);}
   };
-  ws.onclose=e=>{
+  ws.onclose=e=>kapandi(e);
+  const kapandi=e=>{
+    if(bitti)return;bitti=true;
     clearTimeout(zaman);
     clearInterval(nabiz);
     if(k){
-      baglantiBitti(k);agCoz();
-      if(e.reason==='kapat'){localStorage.removeItem('aktarYerelOturum');return;}
-      if(e.reason==='yeni')return;   // aynı cihazın yeni oturumu bunun yerine geçti   // karşı taraf bilerek kesti: geri bağlanma
-      // Beklenmedik kopuş (Wi-Fi dalgalanması, ekran kilidi): kullanıcı kesmediyse kendiliğinden yeniden bağlan
-      if(localStorage.getItem('aktarYerelOturum')==='1'&&(NATIVE||yerelSayfa)&&++yenidenSayac<=6)setTimeout(yerelYenidenBaglan,1500*yenidenSayac);
+      if(e.reason==='kapat'||e.reason==='yeni')oturumBitir();   // karşı taraf bilerek kesti ya da bu cihazın yeni oturumu yerine geçti: geri bağlanma
+      baglantiBitti(k);agCoz();   // beklenmedik kopuşta baglantiBitti yeniden bağlanmayı başlatır
       return;
     }
+    if(e.reason==='kod')kodRed=true;
     if(siradaki.length&&(e.reason==='kod'||e.reason==='pc-yok'||!e.reason)){yerelBaglan(kod,siradaki[0],yedek,siradaki.slice(1));return;}
     if(donus&&e.reason==='mesgul'&&mesgulSayac++<4){durum('PC başka bir cihazla bağlı, bekleniyor…','bekliyor');setTimeout(()=>yerelBaglan(kod,host,yedek,siradaki),3000);return;}   // eski oturum kapanana kadar bekle
     mesgulSayac=0;
@@ -587,9 +686,8 @@ function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
       if(vardi&&e.reason!=='kod'){baglan(kod);return;}   // kayıtlı adres eskimiş (PC'nin adresi değişmiş): ağı yeniden tara   // kayıtlı adres eskimiş: ağı yeniden tara
       agCoz().then(()=>internetBaglan(kod));return;
     }
-    baglaniyor=false;$('baglanBtn').disabled=false;
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
-    durum(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?','hata');
+    baglanamadi(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?',e.reason==='kod'||e.reason==='kilit');
   };
 }
 
@@ -634,6 +732,12 @@ async function yerelPcBaslat(){
   if(!yerelAcik){yerelGoster();return;}
   try{yerelBilgi=await window.aktarMasaustu.yerelAc(true);}catch{yerelBilgi=null;}
   yerelPcBagla();yerelGoster();
+  // PC'nin adresi sonradan değişebilir (Windows açılırken Wi-Fi hazır değildir, ağ değişir): QR ve adres güncel kalsın
+  setInterval(async()=>{try{
+    const b=await window.aktarMasaustu.yerelAc(true);if(!b)return;
+    const eski=JSON.stringify(yerelBilgi&&yerelBilgi.adresler);yerelBilgi=b;yerelPcBagla();
+    if(JSON.stringify(b.adresler)!==eski)yerelGoster();
+  }catch{}},15000);
 }
 
 function yerelAdresi(){
@@ -662,20 +766,11 @@ async function yerelSayfaMi(){
   if(!/^https?:$/.test(location.protocol)||window.aktarMasaustu)return false;
   try{const r=await fetch('./yerel.json',{cache:'no-store'});return (await r.json()).aktar===1;}catch{return false;}
 }
-function yerelYenidenBaglan(){
-  if(!(yerelSayfa||NATIVE)||aktif||baglaniyor||localStorage.getItem('aktarYerelOturum')!=='1')return;
-  const k=localStorage.getItem('aktarSonKod');
-  if(NATIVE){const a=(localStorage.getItem('aktarYerelAdres')||'').split('|');if(k&&a[0]){baglaniyor=true;durum('Yeniden bağlanılıyor…','bekliyor');$('baglanBtn').disabled=true;agWifi().then(()=>{if(!wifiVar){baglaniyor=false;$('baglanBtn').disabled=false;durum('Wi-Fi yok — internetten bağlanmak için Bağlan\'a bas','bekliyor');return;}yerelBaglan(k,a[0],a[1]||'');});}return;}
-  if(k){durum('Yeniden bağlanılıyor…','bekliyor');baglan(k);}
-}
 function yerelSayfaKur(){
   yerelSayfa=true;
   $('kodKart').classList.add('gizli');
   durum('Yerel ağ — PC\'deki kodu gir','bekliyor');
-  otomatikBaglan();
-  // Ekran kilidinden dönünce bağlantı koptuysa kendiliğinden yeniden bağlan
-  if(!new URLSearchParams(location.search).get('k'))yerelYenidenBaglan();
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')yerelYenidenBaglan();});
+  otomatikBaglan();   // adresteki kod ya da kopmuş son oturum
 }
 
 // ---------- QR okuyucu (kamera yalnızca https sayfada açılır) ----------
@@ -719,7 +814,7 @@ function qrSonuc(metin){
   let u;try{u=new URL(metin);}catch{return false;}
   const k=(u.searchParams.get('k')||'').replace(/\D/g,'');
   if(k.length!==6)return false;
-  qrKapat();$('kodGir').value=k;
+  qrKapat();oturumBitir();$('kodGir').value=k;
   const yerel=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname);
   if(!yerel||(!NATIVE&&u.origin===location.origin)){baglan(k);return true;}
   if(aktif||baglaniyor)return true;
@@ -768,24 +863,29 @@ async function cerceveCoz(buf,anahtar){
   return {duz:false,o};
 }
 
-async function kutuyaGonder(kod,govde,sure,hat=0){
-  const ac=new AbortController();const z=setTimeout(()=>ac.abort(),sure);
+async function kutuyaGonder(kod,govde,sure,hat=0,sinyal=null){
+  const ac=new AbortController();const z=setTimeout(()=>ac.abort(),sure), kes=()=>ac.abort();
+  if(sinyal){if(sinyal.aborted)ac.abort();sinyal.addEventListener('abort',kes);}
   try{
     const r=await fetch(kutuAdresi(kod,hat),{method:'POST',body:govde,signal:ac.signal});
     const t=await r.text();
     if(!r.ok)throw new Error('aktarıcı '+r.status+' '+t.replace(/\s+/g,' ').slice(0,80));
+    if(/halfway/.test(t))throw new Error('alıcı yarıda koptu');   // aktarıcı 200 döner ama mesaj ulaşmamıştır: yeniden gönder
   }catch(e){if(e.name==='AbortError')throw new Error('zaman aşımı');throw e;}
-  finally{clearTimeout(z);}
+  finally{clearTimeout(z);if(sinyal)sinyal.removeEventListener('abort',kes);}
 }
 const duzCerceve=o=>new Blob([new Uint8Array([0]),JSON.stringify(o)]);
 
 // Bekleyen bağlantı kurulumu (bağlanan taraf)
 let roleBekleyen=null; // {kod, cift, coz, red}
 
-function roleNesnesi(karsi,anahtar){
+// karsi: ekranda görünen kod, adres: karşının bu oturuma özel kutusu, kutu: bizim dinleyicimiz
+function roleNesnesi(karsi,anahtar,adres=karsi,kutu=null){
   let acik=true, sonGonderim=Date.now(), siraNo=0;
   const hatlar=Array.from({length:ROLE_HAT},()=>Promise.resolve()); // her hat kendi içinde sıralı
-  const kapanis=()=>{if(acik){acik=false;clearInterval(nabiz);baglantiBitti(k);}};
+  const iptal=new AbortController();   // kapanınca yoldaki istekler de bırakılır: asılı kalan istek yeni oturumun bağlantı hakkını yer
+  const kapanis=()=>{if(acik){acik=false;clearInterval(nabiz);iptal.abort();if(kutu)kutu.kapat();baglantiBitti(k);}};
+  if(kutu)kutu.takildi=()=>kapanis();   // aktarıcı eski dinleyicimizi hâlâ bağlı sanıyor: bu adres artık kullanılamaz, yeni oturum aç
   const hatta=(hat,is)=>{const p=hatlar[hat].then(is);hatlar[hat]=p.catch(()=>{});return p;};
   const k={tur:'role',karsi,parca:ROLE_PARCA,esZamanli:ROLE_HAT,anahtar,
     gelenSon:0, bekleyenler:new Map(), sonAlim:Date.now(),
@@ -797,7 +897,7 @@ function roleNesnesi(karsi,anahtar){
         const govde=await cerceveSifrele({...o,s},anahtar);
         let sonHata;
         for(let d=1;d<=ROLE_DENEME;d++){
-          try{await kutuyaGonder(karsi,govde,sure,hat);sonGonderim=Date.now();return;}
+          try{await kutuyaGonder(adres,govde,sure,hat,iptal.signal);sonGonderim=Date.now();return;}
           catch(e){sonHata=e;console.warn('aktarıcı hat '+hat+' deneme '+d,e);if(!acik)break;await bekle(1500*d);}
         }
         throw sonHata||new Error('gönderilemedi');
@@ -808,79 +908,134 @@ function roleNesnesi(karsi,anahtar){
     // Sıra numarasız, tek denemelik yoklama: başarısız olursa bağlantıyı kapatmaz
     yokla(){
       const hat=Math.floor(Math.random()*ROLE_HAT);
-      return hatta(hat,async()=>{await kutuyaGonder(karsi,await cerceveSifrele({t:'yokla'},anahtar),20000,hat);sonGonderim=Date.now();}).catch(()=>{});
+      return hatta(hat,async()=>{await kutuyaGonder(adres,await cerceveSifrele({t:'yokla'},anahtar),20000,hat,iptal.signal);sonGonderim=Date.now();}).catch(()=>{});
+    },
+    // Öne gelince: karşı taraf 10 sn içinde tek bir yoklamayı bile almıyorsa bağlantı ölmüştür
+    async kontrol(){
+      const t=Date.now();if(t-k.sonAlim<5000||t-sonGonderim<5000)return;
+      const g=await cerceveSifrele({t:'yokla'},anahtar);
+      await kutuyaGonder(adres,g,10000,0,iptal.signal).then(()=>{sonGonderim=Date.now();}).catch(()=>{if(acik&&k.sonAlim<t&&sonGonderim<t)kapanis();});
     },
     kapat(){
       if(!acik)return;
+      setTimeout(kapanis,5000);
       k.gonder({t:'kapat'},5000).catch(()=>{}).finally(kapanis);
     },
-    karsiKapatti:kapanis
+    dus:kapanis, karsiKapatti:kapanis
   };
-  // Karşıdan 90 sn boyunca ne veri geldi ne de gönderdiğimiz bir şey alındıysa bağlantı kopmuştur
+  // Karşıdan 90 sn boyunca ne veri geldi ne de gönderdiğimiz bir şey alındıysa bağlantı kopmuştur.
+  // Yeni sürümler 15 sn'de bir yoklama yollar: 55 sn hiç ses yoksa kopmuştur (gönderimin 'başarılı' görünmesi yetmez)
   const nabiz=setInterval(()=>{
     if(!acik)return;
     const simdi=Date.now(), sessiz=Math.min(simdi-sonGonderim,simdi-k.sonAlim);
-    if(sessiz>90000){kapanis();return;}
+    if(sessiz>90000||(kutu&&adres!==karsi&&simdi-k.sonAlim>55000)){kapanis();return;}
     if(simdi-sonGonderim>15000)k.yokla();
   },5000);
   return k;
 }
 
-async function roleIleBaglan(kod){
+async function roleIleBaglan(kod,bulunamadi){
   durum('Doğrudan bağlantı olmadı, aktarıcı deneniyor…','bekliyor');
+  // Her deneme yeni bir kutu adresi kullanır: aktarıcı, ağ değişince kopan eski dinleyiciyi uzun süre bağlı sanıp
+  // mesajları ona yollar (yeni dinleyiciyi de reddeder). Eski sürüm PC de bu adrese yanıt verir.
+  const kutuAd=benimKod+'-'+kimlik().replace(/\W/g,'').slice(0,12);
+  const kutu=oturumKutusu(kutuAd,0);let oldu=false;
   try{
     const cift=await anahtarCifti();
-    const bekleyen=new Promise((coz,red)=>{roleBekleyen={kod,cift,coz,red};});
-    await kutuyaGonder(kod,duzCerceve({t:'merhaba',kod:benimKod,cihaz:CIHAZ,pub:await acikAnahtar(cift)}),20000);
+    const bekleyen=new Promise((coz,red)=>{roleBekleyen={kod,cift,coz,red};});bekleyen.catch(()=>{});
+    const m=duzCerceve({t:'merhaba',s2:1,kod:kutuAd,ad:benimKod,cihaz:CIHAZ,pub:await acikAnahtar(cift)});
+    try{await kutuyaGonder(kapiAdi(kod),m,8000);}
+    catch{try{await kutuyaGonder(kod,m,bulunamadi?4000:8000);}catch(e){if(bulunamadi)throw e;await kutuyaGonder(kapiAdi(kod),m,8000);}}   // ikinci adres: eski sürüm PC
     const sonuc=await Promise.race([bekleyen,bekle(20000).then(()=>{throw new Error('yanıt yok');})]);
-    bagliOldu(roleNesnesi(kod,sonuc));
+    if(aktif)return;
+    const k=roleNesnesi(kod,sonuc.anahtar,sonuc.kutu||kod,kutu);k.baslatan=true;oldu=true;bagliOldu(k);
   }catch(e){
     console.warn('aktarıcı',e);
-    baglaniyor=false;$('baglanBtn').disabled=false;
-    durum('Bağlantı kurulamadı. Diğer cihazda sayfa açık mı?','hata');
-  }finally{roleBekleyen=null;}
+    baglanamadi(e.message==='meşgul'?'Diğer cihaz başka biriyle bağlı':bulunamadi?'Kod bulunamadı — diğer cihazda Aktar açık mı?':'Bağlantı kurulamadı. Diğer cihazda Aktar açık mı?');
+  }finally{roleBekleyen=null;if(!oldu)kutu.kapat();}
 }
 
-// Her cihaz kendi gelen kutularını (ROLE_HAT hat) sürekli dinler
-// Sinyal sunucusu yeniden bağlansa da (peer 'open' tekrar gelir) aynı kod için döngüler yeniden başlatılmaz:
-// yeniden başlatmak aynı kutuyu iki kez dinletir ve yoldaki mesaj kaybolur; tek kayıp sıralı akışı kilitler.
-let kutuNesil=0, kutuKod=null;
-function gelenKutusuBaslat(){
-  if(kutuKod===benimKod)return;
-  const nesil=++kutuNesil, kod=benimKod;kutuKod=kod;
-  for(let hat=0;hat<ROLE_HAT;hat++)(async()=>{
+// Gelen kutusu dinleyicisi. Boş bekleyen istek düzenli yenilenir: NAT/güvenlik duvarı sessiz bağlantıyı haber vermeden
+// düşürür ve cihaz "dinliyorum" sanırken hiçbir mesaj alamaz.
+const kutular=new Set();
+const KAPI_DILIM=60000;
+const kapiAdi=kod=>kod+'-z'+Math.floor(Date.now()/KAPI_DILIM);   // bağlantı isteği adresi dakikada bir değişir: takılı kalan eski dinleyici yolu tıkayamaz
+function kutuDinle(ad,hatSayisi){
+  const istekler=new Set(), d={acik:true,hat:hatSayisi,
+    kapat(){d.acik=false;kutular.delete(d);d.yenile();},
+    yenile(){istekler.forEach(i=>i.uyan());},
+    // Tarayıcı bir sunucuya en çok 6 bağlantı açar: oturum sürerken ana kutunun hatları azaltılır, yoksa göndermeye yer kalmaz
+    ayarla(n){const alt=Math.min(n,d.hat),ust=Math.max(n,d.hat);d.hat=n;istekler.forEach(i=>{if(i.hat>=alt&&i.hat<ust)i.uyan();});}};
+  kutular.add(d);
+  for(let hat=0;hat<hatSayisi;hat++)(async()=>{
     let hata=0;
-    while(nesil===kutuNesil){
+    while(d.acik){
+      if(hat>=d.hat){await new Promise(r=>{const i={hat,uyan(){istekler.delete(i);r();}};istekler.add(i);});continue;}
+      const ac=new AbortController(), i={hat,uyan(){ac.abort();}};istekler.add(i);
+      const degisken=typeof ad==='function';
+      let z=setTimeout(i.uyan,degisken?Math.min(KUTU_YENILE,KAPI_DILIM-Date.now()%KAPI_DILIM+50):KUTU_YENILE), yenilendi=false;
+      ac.signal.addEventListener('abort',()=>{yenilendi=true;});
       try{
-        const r=await fetch(kutuAdresi(kod,hat),{cache:'no-store'});
-        if(!r.ok){await r.text().catch(()=>{});throw new Error('kutu '+r.status);}
+        const r=await fetch(kutuAdresi(degisken?ad():ad,hat),{cache:'no-store',signal:ac.signal});
+        istekler.delete(i);clearTimeout(z);z=setTimeout(()=>ac.abort(),60000);   // mesaj geliyor: artık yenilemeyle kesme
+        if(!r.ok){await r.text().catch(()=>{});if(r.status===400&&hata>=2&&d.acik&&d.takildi){d.takildi();return;}throw new Error('kutu '+r.status);}
         const buf=await r.arrayBuffer();
         hata=0;
-        kutuMesaji(buf);   // döngü eskimiş olsa da alınan mesaj işlenir (atılırsa akış kilitlenir)
+        kutuMesaji(buf);   // dinleyici kapanmış olsa da alınan mesaj işlenir (atılırsa akış kilitlenir)
       }catch(e){
-        hata++;await bekle(Math.min(1000*hata,10000));
-      }
+        if(yenilendi)hata=0;
+        else{hata++;await new Promise(r=>{i.uyan=r;istekler.add(i);setTimeout(r,Math.min(1000*hata,5000));});}
+      }finally{clearTimeout(z);istekler.delete(i);}
     }
   })();
+  return d;
 }
 
+// Her cihaz kendi koduna gelen istekleri sürekli dinler (eski sürümler oturumu da bu adresten yürütür)
+let anaKutu=null, kapiKutu=null, kutuKod=null, anaHat=ROLE_HAT;
+// Oturuma özel kutu: açıkken ana kutu susar, 'ana' 1 ise yalnızca kapı (yeni bağlantı isteği) dinlenir; kapanınca eski haline döner
+let oturumKutuNo=0;
+function oturumKutusu(ad,ana){
+  const no=++oturumKutuNo, k=kutuDinle(ad,ROLE_HAT), kapat=k.kapat;
+  const ayar=n=>{anaHat=n;if(anaKutu)anaKutu.ayarla(n===ROLE_HAT?n:0);if(kapiKutu)kapiKutu.ayarla(Math.min(1,n));};
+  ayar(ana);
+  k.kapat=()=>{if(!k.acik)return;kapat();if(no===oturumKutuNo)ayar(ROLE_HAT);};
+  return k;
+}
+function gelenKutusuBaslat(){
+  if(kutuKod===benimKod)return;
+  if(anaKutu){anaKutu.kapat();kapiKutu.kapat();}
+  kutuKod=benimKod;anaKutu=kutuDinle(benimKod,ROLE_HAT);const kod=benimKod;kapiKutu=kutuDinle(()=>kapiAdi(kod),1);
+  if(anaHat!==ROLE_HAT){anaKutu.ayarla(0);kapiKutu.ayarla(Math.min(1,anaHat));}
+}
+
+// Karşı taraf oturumu bizden biraz önce açıp yazmaya başlayabilir. Bu mesajlar atılırsa sıra 1 eksik kalır ve
+// sonraki her şey 15 sn bekler: sakla, oturum açılınca işle.
+const erken=[];
 async function kutuMesaji(buf){
   const k0=aktif&&aktif.tur==='role'?aktif:null;
+  if(!k0&&new Uint8Array(buf,0,Math.min(1,buf.byteLength))[0]===1){erken.push({buf,t:Date.now()});if(erken.length>40)erken.shift();return;}
   let m;
   try{m=await cerceveCoz(buf,k0?k0.anahtar:null);}catch(e){console.warn('çözülemedi',e);return;}
   const o=m.o;
   if(m.duz){
     if(o.t==='merhaba'){
-      ayniCihazsaBirak(o.cihaz);
+      ayniCihazsaBirak(o.cihaz);let kutu=null;
       if(aktif||baglaniyor){kutuyaGonder(o.kod,duzCerceve({t:'mesgul'}),15000).catch(()=>{});return;}
       try{
         const cift=await anahtarCifti();
         const anahtar=await ortakAnahtar(cift.privateKey,o.pub);
-        await kutuyaGonder(o.kod,duzCerceve({t:'tamam',kod:benimKod,pub:await acikAnahtar(cift)}),20000);
-        const rk=roleNesnesi(o.kod,anahtar);rk.cihaz=o.cihaz;bagliOldu(rk);
-      }catch(e){console.warn('merhaba',e);}
+        // Yeni sürümle konuşuyorsak oturum ayrı bir kutudan yürür; ana kutu yeni bağlantılara açık kalır
+        const oz=o.s2?benimKod+'-'+kimlik().replace(/\W/g,'').slice(0,12):null;
+        if(oz)kutu=oturumKutusu(oz,1);
+        const tamam=duzCerceve({t:'tamam',kod:benimKod,kutu:oz,pub:await acikAnahtar(cift)});
+        const rk=roleNesnesi(String(o.ad||o.kod),anahtar,o.kod,kutu);rk.cihaz=o.cihaz;
+        try{await kutuyaGonder(o.kod,tamam,8000);}catch{await kutuyaGonder(o.kod,tamam,8000);}
+        if(aktif)throw new Error('bu arada başka oturum açıldı');
+        bagliOldu(rk);
+      }catch(e){console.warn('merhaba',e);if(kutu)kutu.kapat();}
     }else if(o.t==='tamam'&&roleBekleyen&&o.kod===roleBekleyen.kod){
-      roleBekleyen.coz(await ortakAnahtar(roleBekleyen.cift.privateKey,o.pub));
+      const b=roleBekleyen;b.coz({anahtar:await ortakAnahtar(b.cift.privateKey,o.pub),kutu:o.kutu});
     }else if(o.t==='mesgul'&&roleBekleyen){
       roleBekleyen.red(new Error('meşgul'));bildir('Diğer cihaz başka biriyle bağlı');
     }
@@ -1038,9 +1193,9 @@ function gelenIptal(g,benden){
 }
 function veriGeldi(d,k){
   if(!d||typeof d!=='object')return;
-  if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');if(k){baglantiBitti(k);try{k.kapat();}catch{}}baglaniyor=false;$('baglanBtn').disabled=false;durum('Diğer cihaz başka biriyle bağlı','hata');return;}
-  if(d.t==='ad'){k.ad=String(d.ad||'').slice(0,40)||k.ad;if(aktif===k&&$('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');return;}
-  if(d.t==='kes'){localStorage.removeItem('aktarYerelOturum');baglantiBitti(k);try{k.kapat();}catch{}return;}
+  if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');oturumBitir();if(k){k.baslatan=false;baglantiBitti(k);try{k.kapat();}catch{}}baglanamadi('Diğer cihaz başka biriyle bağlı');return;}
+  if(d.t==='ad'){if(d.cihaz)k.cihaz=String(d.cihaz).slice(0,64);k.ad=String(d.ad||'').slice(0,40)||k.ad;if(aktif===k&&$('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');return;}
+  if(d.t==='kes'){oturumBitir();baglantiBitti(k);try{k.kapat();}catch{}return;}
   if(typeof d.t==='string'&&(d.t==='yetenek'||d.t.startsWith('uk-'))){ukMesaj(d,k);return;}
   if(d.t==='metin'){metinSatiri('⬇️ Gelen metin',String(d.v2??d.v));bildir('Metin geldi');return;}
   if(d.t==='iptal'){
@@ -1175,17 +1330,18 @@ function metinSatiri(baslik,m){
 }
 
 // ---------- Düğmeler ----------
-$('baglanBtn').onclick=()=>baglan($('kodGir').value);
+$('baglanBtn').onclick=()=>{if(baglaniyor)return;oturumBitir();baglan($('kodGir').value);};
 $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.value);});
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
 $('kopBtn').onclick=()=>{
   const k=aktif;if(!k)return;
-  localStorage.removeItem('aktarYerelOturum');
-  // karşıya haber ver, ama cevap beklemeden yerelde hemen bitir (ölü bağlantı takılı bırakmasın)
-  Promise.race([k.gonder({t:'kes'}).catch(()=>{}),new Promise(r=>setTimeout(r,400))]).finally(()=>{try{k.kapat();}catch{}baglantiBitti(k);});
+  oturumBitir();k.baslatan=false;
+  // karşıya haber ver, ama cevap beklemeden yerelde hemen bitir (ölü bağlantı takılı bırakmasın).
+  // Kısa bekleme şart: hemen kapatılırsa 'kes' yolda kaybolur ve karşı taraf kopuş sanıp geri bağlanır
+  Promise.race([k.gonder({t:'kes'}).catch(()=>{}).then(()=>bekle(300)),bekle(k.tur==='role'?3000:700)]).finally(()=>{try{k.kapat();}catch{}baglantiBitti(k);});
 };
 $('linkBtn').onclick=()=>kopyala(linkHedef||uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
-$('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;benimKod=rastgeleKod();peerBaslat();};
+$('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;kodDolu=0;benimKod=rastgeleKod();peerBaslat();};
 window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
 
 // ---------- Uzaktan kontrol ----------
@@ -1198,6 +1354,23 @@ let ukOturum=null;     // bu PC kontrol ediliyorsa
 let ukIzleyici=null;   // bu cihaz karşıyı kontrol ediyorsa
 let karsiYetenek=null; // karşı taraf kontrol edilebilir mi
 let ukYanlis=0;
+let ukDevam=null;      // kopan şifreli kontrol oturumu: yeniden bağlanınca kaldığı yerden sürer (şifre yalnızca bellekte)
+function ukKoptu(k){
+  if(ukIzleyici&&ukIzleyici.k===k&&ukIzleyici.sifre&&ukIzleyici.url&&k.baslatan&&oturumVar())ukDevam={sifre:ukIzleyici.sifre,t:Date.now()};
+}
+// Görüntü kalitesi hattın hızına göre kendini ayarlar: yavaş hatta küçük kare, hızlı hatta net kare
+const UK_KADEME=[{w:800,q:.4},{w:1024,q:.45},{w:1280,q:.5},{w:1280,q:.62},{w:1600,q:.65}];
+function ukKademe(o,ms){   // ms: karenin gidip onayının gelme süresi
+  if(ms>700){o.kademe=Math.max(0,o.kademe-(ms>1800?2:1));o.hizli=0;}
+  else if(ms<280){if(++o.hizli>=4){o.kademe=Math.min(UK_KADEME.length-1,o.kademe+1);o.hizli=0;}}
+  else o.hizli=0;
+}
+async function ukKareGonder(o,buf){
+  // Onay gelmeden yeni kare yollanmaz: yollanırsa kareler hatta birikir ve gecikme durmadan büyür
+  const n=++o.n, t=performance.now(), ackP=new Promise(r=>{o.ack=r;setTimeout(r,15000);});
+  await o.k.gonder({t:'uk-kare',n,v:buf});
+  await ackP;o.ack=null;ukKademe(o,performance.now()-t);
+}
 
 function ukKaydet(){
   localStorage.setItem('ukAyar',JSON.stringify(ukAyar));
@@ -1261,7 +1434,7 @@ async function ukBaslat(k){
   const akis=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{
     chromeMediaSource:'desktop',chromeMediaSourceId:kaynak.id,maxWidth:kaynak.w,maxHeight:kaynak.h,maxFrameRate:15}}});
   const video=document.createElement('video');video.muted=true;video.srcObject=akis;await video.play();
-  const o={k,akis,video,durdu:false,n:0,ack:null,zorla:true};
+  const o={k,akis,video,durdu:false,n:0,ack:null,zorla:true,hizli:0,kademe:k.tur==='yerel'?4:k.tur==='role'?1:2};
   ukOturum=o;masaustu.oturum(true,cihazEtiketi(k));
   durum('Uzaktan kontrol ediliyor: '+cihazEtiketi(k),'hata');
   await k.gonder({t:'uk-tamam'});
@@ -1281,41 +1454,43 @@ function ukDurdur(karsiyaBildir){
 
 async function ukDongu(o){
   const tuval=document.createElement('canvas'),kucuk=document.createElement('canvas');
-  kucuk.width=48;kucuk.height=27;
-  const kc=kucuk.getContext('2d',{willReadFrequently:true});
+  kucuk.width=96;kucuk.height=54;
+  const kc=kucuk.getContext('2d',{willReadFrequently:true});kc.imageSmoothingQuality='medium';
   let onceki=null,son=0,siyah=0,bosBas=performance.now(),yedek=false;
   while(!o.durdu){
     const t0=performance.now(), vw=o.video.videoWidth, vh=o.video.videoHeight;
     if(yedek){   // akış siyah/boş: ekranın anlık görüntüsünü ana süreçten al
-      const role=o.k.tur==='role';
-      let buf=null;try{buf=await masaustu.ekranKare(role?1280:1600,role?50:65);}catch{}
+      const kd=UK_KADEME[o.kademe];
+      let buf=null;try{buf=await masaustu.ekranKare(kd.w,Math.round(kd.q*100));}catch{}
       if(o.durdu)break;
       if(!buf){await bekle(300);continue;}
       const u=buf instanceof Uint8Array?buf:new Uint8Array(buf);
-      const n=++o.n, ackP=new Promise(r=>{o.ack=r;setTimeout(r,5000);});
-      try{await o.k.gonder({t:'uk-kare',n,v:u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength)});}catch{break;}
-      await ackP;o.ack=null;
+      try{await ukKareGonder(o,u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength));}catch{break;}
       const gecen=performance.now()-t0;if(gecen<120)await bekle(120-gecen);
       continue;
     }
     if(!vw){if(performance.now()-bosBas>2500)yedek=true;await bekle(100);continue;}
     // Ekran değişmediyse kare gönderme (aktarıcıda veri tasarrufu)
-    kc.drawImage(o.video,0,0,48,27);
-    const px=kc.getImageData(0,0,48,27).data;
+    kc.drawImage(o.video,0,0,96,54);
+    const px=kc.getImageData(0,0,96,54).data;
     let enCok=0;for(let i=0;i<px.length;i+=4)enCok=Math.max(enCok,px[i],px[i+1],px[i+2]);
     if(enCok<6){if(++siyah>=4){yedek=true;console.warn('ekran akışı siyah: yedek yakalamaya geçildi');continue;}}else siyah=0;   // tamamen siyah kare: ekran kartı akışı vermiyor
-    let fark=Infinity;
-    if(onceki){fark=0;for(let i=0;i<px.length;i+=4)fark+=Math.abs(px[i]-onceki[i])+Math.abs(px[i+1]-onceki[i+1])+Math.abs(px[i+2]-onceki[i+2]);}
-    if(!o.zorla&&fark<150&&t0-son<2000){await bekle(120);continue;}
+    // Tek bir harf ya da küçük bir düğme değişse de yakala: toplam farka değil en çok değişen noktaya bak
+    let fark=onceki?0:Infinity;
+    if(onceki)for(let i=0;i<px.length;i+=4)fark=Math.max(fark,Math.abs(px[i]-onceki[i])+Math.abs(px[i+1]-onceki[i+1])+Math.abs(px[i+2]-onceki[i+2]));
+    const degisti=o.zorla||fark>30, gecti=t0-son;
+    // Ekran durulunca bir kez net kare yolla (yazı okunsun)
+    const netle=!degisti&&!o.net&&gecti>700&&o.kademe<3;
+    if(!degisti&&!netle&&gecti<4000){await bekle(80);continue;}
+    if(degisti)o.net=false;else if(netle)o.net=true;
     o.zorla=false;onceki=px;
-    const role=o.k.tur==='role', olcek=Math.min(1,(role?1280:1600)/vw);
+    const kd=UK_KADEME[netle||(!degisti&&o.net)?3:o.kademe], olcek=Math.min(1,kd.w/vw);
     tuval.width=Math.round(vw*olcek);tuval.height=Math.round(vh*olcek);
     tuval.getContext('2d').drawImage(o.video,0,0,tuval.width,tuval.height);
-    const blob=await new Promise(r=>tuval.toBlob(r,'image/jpeg',role?0.5:0.65));
+    const blob=await new Promise(r=>tuval.toBlob(r,'image/jpeg',kd.q));
     if(o.durdu)break;
-    const n=++o.n, ackP=new Promise(r=>{o.ack=r;setTimeout(r,5000);});
-    try{await o.k.gonder({t:'uk-kare',n,v:await blob.arrayBuffer()});}catch{break;}
-    await ackP;o.ack=null;son=performance.now();
+    try{await ukKareGonder(o,await blob.arrayBuffer());}catch{break;}
+    son=performance.now();
     const gecen=performance.now()-t0;if(gecen<70)await bekle(70-gecen);
   }
 }
@@ -1332,15 +1507,15 @@ function ukBtnGuncelle(){
   b.disabled=!!neden;ip.textContent=neden;ip.classList.toggle('gizli',!neden);
 }
 
-async function ukIstegiBaslat(){
+async function ukIstegiBaslat(hazirSifre){
   if(!aktif||!karsiYetenek||!karsiYetenek.uk||ukIzleyici)return;
-  const k=aktif;let sifre;
-  if(karsiYetenek.mod==='sifre'){
+  const k=aktif;let sifre=typeof hazirSifre==='string'?hazirSifre:undefined;
+  if(karsiYetenek.mod==='sifre'&&!sifre){
     const c=await modalAc({baslik:'PC şifresi',metin:'Bu bilgisayarın uzaktan kontrol şifresini gir.',sifre:true,evet:'Bağlan'});
     if(!c.ok||!c.deger)return;sifre=c.deger;
   }
   if(aktif!==k)return;
-  ukIzleyici={k,url:null,acik:true};
+  ukIzleyici={k,url:null,acik:true,sifre};
   $('ukEkran').classList.remove('gizli');$('ukGoruntu').removeAttribute('src');
   $('ukMesaj').classList.remove('gizli');
   $('ukMesaj').textContent=sifre?'Bağlanılıyor…':'PC\'de onay bekleniyor…';
@@ -1387,13 +1562,21 @@ $('ukGoruntu').addEventListener('load',()=>{
 });
 
 let ukSonHareket=0;
-function ukGirdi(o){if(ukIzleyici&&aktif===ukIzleyici.k)aktif.gonder(o).catch(()=>{});}
+let ukHareketYolda=false, ukHareketSon=null;
+// Fare hareketleri kuyrukta birikmesin: öncekisi yoldayken yalnızca en son konum tutulur
+function ukHareketYolla(o){
+  if(ukHareketYolda){ukHareketSon=o;return;}
+  const z=ukIzleyici;if(!z||aktif!==z.k)return;
+  ukHareketYolda=true;
+  z.k.gonder(o).catch(()=>{}).then(()=>{ukHareketYolda=false;const s=ukHareketSon;ukHareketSon=null;if(s)ukHareketYolla(s);});
+}
+function ukGirdi(o){ukHareketSon=null;if(ukIzleyici&&aktif===ukIzleyici.k)aktif.gonder(o).catch(()=>{});}
 function ukKonum(e){const r=$('ukGoruntu').getBoundingClientRect();
   return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
 function ukHareket(k,zorla){
   const t=performance.now(),ara=ukIzleyici&&ukIzleyici.k.tur==='role'?150:40;
   if(!zorla&&t-ukSonHareket<ara)return;ukSonHareket=t;
-  ukGirdi({t:'uk-fare',o:'hareket',...k});
+  ukHareketYolla({t:'uk-fare',o:'hareket',...k});
 }
 
 (()=>{
@@ -1513,7 +1696,9 @@ function ukHareket(k,zorla){
 // Mesajlar: veriGeldi bunları buraya yollar
 function ukMesaj(d,k){
   switch(d.t){
-    case 'yetenek':karsiYetenek=d;ukBtnGuncelle();return true;
+    case 'yetenek':karsiYetenek=d;ukBtnGuncelle();
+      if(ukDevam){const v=ukDevam;ukDevam=null;if(Date.now()-v.t<5*60000&&d.uk&&d.mod==='sifre')ukIstegiBaslat(v.sifre);}
+      return true;
     case 'uk-istek':ukIstekGeldi(d,k);return true;
     case 'uk-tamam':if(ukIzleyici){$('ukMesaj').textContent='Görüntü bekleniyor…';const z=ukIzleyici;setTimeout(()=>{if(ukIzleyici===z&&!z.url)$('ukMesaj').textContent='Görüntü gelmiyor. PC\'deki Aktar\'ı güncelle, bağlantıyı kesip yeniden dene.';},10000);}return true;
     case 'uk-red':ukIzleyiciKapat(false,d.neden||'Bağlantı reddedildi.');return true;
@@ -1612,7 +1797,6 @@ async function guncellemeBak(){
   }catch{}
 }
 if(NATIVE||window.aktarMasaustu){guncellemeBak();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')guncellemeBak();});}
-if(NATIVE)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')[300,2500,6000].forEach(t=>setTimeout(yerelYenidenBaglan,t));});
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !NATIVE){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
     const goster=w=>{$('guncelle').style.display='flex';$('yenileBtn').onclick=()=>w.postMessage('atla');};

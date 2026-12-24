@@ -32,6 +32,13 @@ Bilinmesi gerekenler:
 - Telefon ekranı kapanınca bağlantı kopar; PC en geç ~12 saniyede bunu fark eder. Telefona dönünce bağlantı kendiliğinden yeniden kurulur (**Bağlantıyı kes** ile kestiyseniz kurulmaz). Aynı telefon geri gelince eski oturumun yerini alır.
 - Telefon ekranı kapanırsa aktarım yarıda kalabilir. Yerel sayfada ekranı açık tutma desteği yoktur (tarayıcı yalnızca `https`'te izin verir).
 
+## Kopunca yeniden bağlanma
+
+- Bağlanan cihaz (genelde telefon) son oturumu 12 saat hatırlar. Uygulama kapatılıp açılınca, ekran kilidinden dönünce ya da Wi-Fi ile mobil veri arasında geçince kendiliğinden geri bağlanır (en çok 8 deneme).
+- İki taraftan birinde **Bağlantıyı kes**'e basılırsa geri bağlanmaz.
+- PC'nin interneti kesilip gelince kodu değişmez.
+- Şifreli moddaki uzaktan kontrol, bağlantı geri gelince kendiliğinden sürer. Onay modunda PC'de yeniden onay gerekir.
+
 ## Uzaktan kontrol (Windows masaüstü sürümü)
 
 `Aktar.exe` açık olan bir bilgisayar, telefondan, tarayıcıdan ya da başka bir `Aktar.exe`'den uzaktan kontrol edilebilir.
