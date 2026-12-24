@@ -35,9 +35,14 @@ Bilinmesi gerekenler:
 ## Kopunca yeniden bağlanma
 
 - Bağlanan cihaz (genelde telefon) son oturumu 12 saat hatırlar. Uygulama kapatılıp açılınca, ekran kilidinden dönünce ya da Wi-Fi ile mobil veri arasında geçince kendiliğinden geri bağlanır (en çok 8 deneme).
-- İki taraftan birinde **Bağlantıyı kes**'e basılırsa geri bağlanmaz.
+- Kopma anında süren dosya silinmez: iki tarafta **Bekliyor · %…** yazar, aynı cihaz geri bağlanınca kaldığı yerden sürer. Sıradaki dosyalar da bekler. İki cihazda da 1.13.0 ya da üstü gerekir; alınan yarım dosya en çok 30 dakika bekletilir. Uygulama tamamen kapanırsa bekleyen dosyalar kaybolur.
+- İki taraftan birinde **Bağlantıyı kes**'e basılırsa geri bağlanmaz. Yarım ve sıradaki dosyalar da bırakılır.
 - PC'nin interneti kesilip gelince kodu değişmez.
 - Şifreli moddaki uzaktan kontrol, bağlantı geri gelince kendiliğinden sürer. Onay modunda PC'de yeniden onay gerekir.
+
+## Android Paylaş menüsü (APK)
+
+Galeri, WhatsApp, Dosyalarım gibi uygulamalarda **Paylaş › Aktar** seçilen dosya, fotoğraf ya da metin PC'ye gider. Bağlı değilse Aktar açık kaldığı sürece bekler, ilk bağlantıda gönderilir. Birden fazla dosya tek ZIP olur.
 
 ## Uzaktan kontrol (Windows masaüstü sürümü)
 

@@ -32,6 +32,14 @@
                 <data android:scheme="aktar" android:host="ac" />
             </intent-filter>
 
+            <!-- Android Paylaş menüsü: dosya, fotoğraf ve metin -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
         </activity>
 
         <provider

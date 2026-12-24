@@ -207,7 +207,7 @@ details.kart summary::after{content:' ▾';color:var(--soluk)}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.12.0';
+const APP_VERSION='1.13.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -337,8 +337,9 @@ function bagliOldu(k){
   $('baglanBtn').disabled=false;
   bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':k.tur==='yerel'?'Bağlandı (yerel ağ)':'Bağlantı kuruldu');
   karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
-  cihazAdi().then(a=>k.gonder({t:'ad',ad:a,cihaz:CIHAZ}).catch(()=>{}));
+  cihazAdi().then(a=>k.gonder({t:'ad',ad:a,cihaz:CIHAZ,dv:1}).catch(()=>{}));
   ekranAcikTut(true);
+  metinleriGonder();kuyrukIsle();
 }
 function baglantiBitti(k){
   if(aktif!==k)return;
@@ -347,7 +348,11 @@ function baglantiBitti(k){
   ukDurdur(false);ukIzleyiciKapat(false);karsiYetenek=null;ukBtnGuncelle();
   durum('Bağlantı kapandı — hazır','bekliyor');
   $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');if(!yerelSayfa)$('kodKart').classList.remove('gizli');
-  gelenler.forEach(g=>{if(!g.bitti){g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';g.ui.bitir();}});
+  gelenler.forEach(g=>{
+    if(g.bitti||g.bekliyor)return;
+    if(k.devam&&!k.bilerek)gelenBeklet(g);else gelenYarim(g);
+  });
+  kuyrukKoptu(k);
   ekranAcikTut(false);
   if(k.baslatan&&oturumVar()){otoSurec=true;if(otoPlanla())durum('Bağlantı koptu, yeniden bağlanılıyor…','bekliyor');}
 }
@@ -1103,14 +1108,33 @@ function kuyrugaEkle(oge){
   oge.id=kimlik();oge.iptal=false;
   oge.ui=satirEkle(oge.baslik,oge.alt,()=>ogeIptal(oge,true));
   gidenler.set(oge.id,oge);kuyruk.push(oge);
+  if(!aktif)bekliyorYaz(oge);
+}
+function bekliyorYaz(oge){
+  const v=oge.ui.bar.value;
+  oge.ui.durum.textContent=oge.basladi&&v>0?'Bekliyor · %'+Math.floor(v*100):'Bekliyor';
+  oge.ui.alt.textContent=(oge.dosya?boyut(oge.dosya.size)+' · ':'')+(oge.basladi?'bağlanınca kaldığı yerden sürer':'bağlanınca gönderilir');
+}
+// Gönderilemeyecek öğe: satır kapanır, Temizle ile kaldırılabilir
+function ogeBirak(oge,yazi){oge.bitti=true;oge.dosya=null;oge.ui.durum.textContent=yazi;oge.ui.bitir();}
+// Bağlantı bitti: beklenmedik kopuşta sıradakiler aynı cihaz geri gelene kadar bekler, bilerek kesildiyse bırakılır
+function kuyrukKoptu(k){
+  for(const o of [...kuyruk]){
+    if(o.hedef&&o.hedef!==k.cihaz)continue;
+    if(k.bilerek||!k.cihaz){kuyruk.splice(kuyruk.indexOf(o),1);ogeBirak(o,'Gönderilemedi');}
+    else{o.hedef=k.cihaz;bekliyorYaz(o);}
+  }
 }
 function ogeIptal(oge,benden){
   if(oge.iptal||oge.bitti)return;
-  oge.iptal=true;
+  oge.iptal=true;oge.dosya=null;
   oge.ui.durum.textContent=benden?'İptal edildi':'Karşı taraf iptal etti';oge.ui.bitir();
   const i=kuyruk.indexOf(oge);if(i>=0)kuyruk.splice(i,1);
-  if(benden&&oge.basladi&&aktif)aktif.gonder({t:'iptal',id:oge.id}).catch(()=>{});
+  if(!benden||!oge.basladi)return;
+  if(aktif&&(!oge.hedef||oge.hedef===aktif.cihaz))aktif.gonder({t:'iptal',id:oge.id}).catch(()=>{});
+  else if(oge.hedef)iptalBildir.push({id:oge.id,hedef:oge.hedef});   // bağlantı yokken iptal: karşı taraf geri gelince öğrenir
 }
+const iptalBildir=[];
 
 function dosyalariEkle(liste){
   const dosyalar=[...liste];
@@ -1125,40 +1149,95 @@ function dosyalariEkle(liste){
   kuyrukIsle();
 }
 
+// Alıcının yanıtını (kaldi / alindi) bekle. Kopunca ya da süre dolunca hata, iptal edilince boş yanıt döner
+function cevapBekle(oge,k,sure){
+  const p=new Promise((coz,red)=>{
+    const bas=Date.now(), bitir=(f,v)=>{clearInterval(z);oge.cevap=null;f(v);};
+    const z=setInterval(()=>{
+      if(oge.iptal)bitir(coz,{});
+      else if(aktif!==k||k.bilerek)bitir(red,new Error('bağlantı koptu'));
+      else if(Date.now()-bas>sure)bitir(red,new Error('yanıt yok'));
+    },200);
+    oge.cevap=o=>bitir(coz,o);
+  });
+  p.catch(()=>{});
+  return p;
+}
+async function devamSor(oge,k){
+  const c=cevapBekle(oge,k,60000);   // yanıt gönderim bitmeden gelebilir: önce dinle
+  await k.gonder({t:'sor',id:oge.id});
+  return c;
+}
+const kaliciHata=m=>Object.assign(new Error(m),{kalici:true});
+
+async function ogeGonder(oge,k){
+  const {ui,id}=oge;
+  if(!oge.dosya){
+    ui.durum.textContent='Hazırlanıyor…';
+    let f;try{f=await oge.hazirla();}catch(e){throw kaliciHata('dosya okunamadı');}
+    if(oge.iptal)return;
+    oge.dosya=f;
+    if(oge.baslik.startsWith('📦'))ui.li.querySelector('.ad').textContent='📦 '+f.name;
+  }
+  const f=oge.dosya, tamam=()=>{oge.bitti=true;oge.dosya=null;ui.bar.value=1;ui.durum.textContent='Gönderildi ✓';ui.alt.textContent=boyut(f.size);ui.bitir();};
+  let okunan=0;
+  // Daha önce başlamış aktarım: alıcıda ne kadarı var?
+  if(oge.basladi&&k.devam){
+    ui.durum.textContent='Sürdürülüyor…';
+    const c=await devamSor(oge,k);
+    if(oge.iptal)return;
+    if(c.tam){tamam();return;}
+    if(c.n>0&&c.n<=f.size)okunan=c.n;
+    if(okunan>(oge.ilerleme||0)){oge.ilerleme=okunan;oge.hata=0;}
+    if(!(c.n>=0))oge.basladi=false;   // alıcıda kayıt yok (uygulama kapanmış): baştan
+  }else oge.basladi=false;
+  ui.durum.textContent='Gönderiliyor';
+  if(!oge.basladi){oge.basladi=true;await k.gonder({t:'bas',id,ad:f.name,boyut:f.size,tur:f.type});}
+  const ucus=new Set(), ilk=okunan, bas=performance.now();let giden=okunan;
+  const goster=()=>{ui.bar.value=f.size?giden/f.size:1;
+    ui.alt.textContent=boyut(giden)+' / '+boyut(f.size)+' · '+boyut((giden-ilk)/((performance.now()-bas)/1000))+'/s';};
+  while(okunan<f.size){
+    if(oge.iptal)break;
+    if(aktif!==k||k.bilerek)throw new Error('bağlantı koptu');
+    let parca;try{parca=await f.slice(okunan,okunan+k.parca).arrayBuffer();}catch(e){throw kaliciHata('dosya okunamadı');}
+    const yer=okunan;okunan+=parca.byteLength;
+    const p=k.gonder({t:'p',id,yer,v:parca}).then(()=>{giden+=parca.byteLength;if(aktif===k&&!oge.iptal)goster();});
+    ucus.add(p);p.then(()=>ucus.delete(p),()=>ucus.delete(p));
+    if(ucus.size>=(k.esZamanli||1))await Promise.race(ucus);
+  }
+  await Promise.all(ucus);
+  if(oge.iptal)return;
+  if(!k.devam){await k.gonder({t:'son',id});tamam();return;}
+  // Son parçalar hâlâ yolda olabilir: alıcı "aldım" demeden gönderildi sayma
+  ui.durum.textContent='Karşıya ulaşıyor…';
+  const c=cevapBekle(oge,k,30000);
+  await k.gonder({t:'son',id});
+  let y;try{y=await c;}catch(e){if(aktif!==k||k.bilerek)throw e;y=await devamSor(oge,k);}
+  if(oge.iptal)return;
+  if(!y.tam)throw new Error('eksik ulaştı');
+  tamam();
+}
+
 async function kuyrukIsle(){
   if(gonderiliyor)return;gonderiliyor=true;
-  while(kuyruk.length&&aktif){
-    const k=aktif, oge=kuyruk.shift(), {ui,id}=oge;
-    const ucus=new Set();
-    try{
-      ui.durum.textContent='Hazırlanıyor…';
-      const f=await oge.hazirla();
+  while(kuyruk.length&&aktif&&!aktif.bilerek){
+    const k=aktif;
+    // Yarım kalan/bekleyen öğe yalnızca ait olduğu cihaza gider; kimliği 'ad' mesajıyla gelir
+    const i=kuyruk.findIndex(o=>!o.hedef||(k.adGeldi&&o.hedef===k.cihaz));
+    if(i<0)break;
+    const oge=kuyruk.splice(i,1)[0];
+    try{await ogeGonder(oge,k);}
+    catch(e){
       if(oge.iptal)continue;
-      if(oge.baslik.startsWith('📦')){ui.li.querySelector('.ad').textContent='📦 '+f.name;}
-      ui.durum.textContent='Gönderiliyor';
-      oge.basladi=true;
-      await k.gonder({t:'bas',id,ad:f.name,boyut:f.size,tur:f.type});
-      let okunan=0,giden=0;const bas=performance.now();
-      const goster=()=>{ui.bar.value=f.size?giden/f.size:1;
-        ui.alt.textContent=boyut(giden)+' / '+boyut(f.size)+' · '+boyut(giden/((performance.now()-bas)/1000))+'/s';};
-      while(okunan<f.size){
-        if(oge.iptal)break;
-        if(aktif!==k)throw new Error('bağlantı koptu');
-        const parca=await f.slice(okunan,okunan+k.parca).arrayBuffer();
-        okunan+=parca.byteLength;
-        const p=k.gonder({t:'p',id,v:parca}).then(()=>{giden+=parca.byteLength;goster();});
-        ucus.add(p);p.then(()=>ucus.delete(p),()=>ucus.delete(p));
-        if(ucus.size>=(k.esZamanli||1))await Promise.race(ucus);
+      if(e.kalici||k.bilerek||!k.devam||(oge.hata=(oge.hata||0)+1)>8){
+        ogeBirak(oge,'Yarım kaldı');oge.ui.alt.textContent+=' · '+(e&&e.message||'hata');
+        if(e.kalici&&aktif)aktif.gonder({t:'iptal',id:oge.id}).catch(()=>{});
+        continue;
       }
-      await Promise.all(ucus);
-      if(oge.iptal)continue;
-      await k.gonder({t:'son',id});
-      oge.bitti=true;ui.bar.value=1;ui.durum.textContent='Gönderildi ✓';ui.bitir();
-    }catch(e){
-      if(!oge.iptal){ui.durum.textContent='Yarım kaldı';ui.alt.textContent+=' · '+(e&&e.message||'hata');ui.bitir();}
+      oge.hedef=k.cihaz;kuyruk.unshift(oge);bekliyorYaz(oge);
+      if(aktif===k)await bekle(1000);   // bağlantı duruyor: kısa ara verip yeniden dene
     }
   }
-  kuyruk.forEach(o=>{o.ui.durum.textContent='Gönderilemedi';o.ui.bitir();});kuyruk.length=0;
   gonderiliyor=false;
 }
 
@@ -1183,19 +1262,74 @@ $('metinBtn').onclick=async()=>{
   catch{bildir('Metin gönderilemedi');}
 };
 
+// Bağlantı yokken paylaşılan metinler bağlanınca gider
+const bekleyenMetin=[];
+async function metinleriGonder(){
+  while(bekleyenMetin.length&&aktif){
+    const m=bekleyenMetin.shift();
+    try{await aktif.gonder({t:'metin',v2:m});metinSatiri('⬆️ Gönderilen metin',m);}
+    catch{bekleyenMetin.unshift(m);return;}
+  }
+}
+
+// ---------- APK: Android Paylaş menüsünden gelenler ----------
+async function paylasimGeldi(o){
+  if(o.durum==='basladi'){bildir('Dosyalar hazırlanıyor…');return;}
+  if(o.metin){bekleyenMetin.push(String(o.metin));metinleriGonder();}
+  const dosyalar=[];let hatali=+o.hatali||0;
+  for(const d of o.dosyalar||[]){
+    try{
+      const r=await fetch(Capacitor.convertFileSrc('file://'+d.yol));
+      if(!r.ok)throw new Error('okuma '+r.status);
+      const b=await r.blob();
+      if(b.size!==d.boyut)throw new Error('eksik okundu');
+      dosyalar.push(new File([b],d.ad,{type:d.tur||b.type}));
+    }catch(e){hatali++;console.warn('paylaşım',e);}
+    Capacitor.Plugins.Paylas.sil({yol:d.yol}).catch(()=>{});
+  }
+  dosyalariEkle(dosyalar);
+  if(hatali)bildir(hatali+' dosya alınamadı');
+  else if(!aktif&&(dosyalar.length||o.metin))bildir('PC\'ye bağlanınca gönderilecek');
+}
+if(NATIVE&&Capacitor.Plugins.Paylas)Capacitor.Plugins.Paylas.addListener('paylasim',paylasimGeldi);
+
 // ---------- Alma ----------
 const gelenler=new Map();
+const alinanlar=new Set();   // tamamlanan aktarımlar: "aldım" yanıtı yolda kaybolursa dosya yeniden gönderilmesin
+const BEKLEME_OMRU=30*60*1000;   // yarım dosya bellekte en çok bu kadar bekler
+function gelenYarim(g){clearTimeout(g.zaman);g.bekliyor=false;g.bitti=true;g.parcalar=null;g.ui.durum.textContent='Yarım kaldı';g.ui.bitir();}
+function gelenBeklet(g){
+  g.bekliyor=true;g.zaman=setTimeout(()=>gelenYarim(g),BEKLEME_OMRU);
+  g.ui.durum.textContent='Bekliyor · %'+Math.floor(g.boyut?100*g.alinan/g.boyut:0);
+  g.ui.alt.textContent=boyut(g.alinan)+' / '+boyut(g.boyut)+' · bağlanınca kaldığı yerden sürer';
+}
 function gelenIptal(g,benden){
   if(g.bitti)return;
-  g.bitti=true;g.parcalar=null;
+  clearTimeout(g.zaman);g.bekliyor=false;
+  g.bitti=true;g.iptal=true;g.parcalar=null;
   g.ui.durum.textContent=benden?'İptal edildi':'Gönderen iptal etti';g.ui.bitir();
   if(benden&&aktif)aktif.gonder({t:'iptal',id:g.id}).catch(()=>{});
 }
 function veriGeldi(d,k){
   if(!d||typeof d!=='object')return;
   if(d.t==='mesgul'){bildir('Diğer cihaz başka biriyle bağlı');oturumBitir();if(k){k.baslatan=false;baglantiBitti(k);try{k.kapat();}catch{}}baglanamadi('Diğer cihaz başka biriyle bağlı');return;}
-  if(d.t==='ad'){if(d.cihaz)k.cihaz=String(d.cihaz).slice(0,64);k.ad=String(d.ad||'').slice(0,40)||k.ad;if(aktif===k&&$('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');return;}
-  if(d.t==='kes'){oturumBitir();baglantiBitti(k);try{k.kapat();}catch{}return;}
+  if(k&&k!==aktif&&['ad','bas','p','son','sor','kaldi','alindi'].includes(d.t))return;   // kapanmış oturumdan geç gelen mesaj sürdürülen dosyayı bozmasın
+  if(d.t==='ad'){k.adGeldi=true;k.devam=d.dv>=1;if(d.cihaz)k.cihaz=String(d.cihaz).slice(0,64);k.ad=String(d.ad||'').slice(0,40)||k.ad;if(aktif===k&&$('durumYazi').textContent.startsWith('Bağlı:'))durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');
+    for(const x of [...iptalBildir])if(x.hedef===k.cihaz){iptalBildir.splice(iptalBildir.indexOf(x),1);k.gonder({t:'iptal',id:x.id}).catch(()=>{});}
+    kuyrukIsle();return;}
+  if(d.t==='sor'){
+    const g=gelenler.get(d.id), yanit=o=>k.gonder({id:d.id,...o}).catch(()=>{});
+    if(alinanlar.has(d.id))yanit({t:'alindi'});
+    else if(g&&g.iptal)yanit({t:'iptal'});
+    else if(g&&!g.bitti){
+      clearTimeout(g.zaman);
+      if(g.bekliyor){g.bekliyor=false;g.ui.durum.textContent='';g.bas=performance.now();g.ilk=g.alinan;}
+      yanit({t:'kaldi',n:g.alinan});
+    }else yanit({t:'kaldi',n:-1});
+    return;
+  }
+  if(d.t==='kaldi'||d.t==='alindi'){const o=gidenler.get(d.id);if(o&&o.cevap)o.cevap(d.t==='alindi'?{tam:true}:{n:+d.n});return;}
+  if(d.t==='kes'){k.bilerek=true;oturumBitir();baglantiBitti(k);try{k.kapat();}catch{}return;}
   if(typeof d.t==='string'&&(d.t==='yetenek'||d.t.startsWith('uk-'))){ukMesaj(d,k);return;}
   if(d.t==='metin'){metinSatiri('⬇️ Gelen metin',String(d.v2??d.v));bildir('Metin geldi');return;}
   if(d.t==='iptal'){
@@ -1204,19 +1338,23 @@ function veriGeldi(d,k){
     return;
   }
   if(d.t==='bas'){
-    const g={id:d.id,ad:d.ad,boyut:d.boyut,tur:d.tur||'application/octet-stream',parcalar:[],alinan:0,bas:performance.now(),bitti:false};
+    const eski=gelenler.get(d.id);if(eski&&!eski.bitti)return;
+    const g={id:d.id,ad:d.ad,boyut:d.boyut,tur:d.tur||'application/octet-stream',parcalar:[],alinan:0,ilk:0,bas:performance.now(),bitti:false};
     g.ui=satirEkle('⬇️ '+d.ad,boyut(d.boyut)+' · alınıyor',()=>gelenIptal(g,true));
     gelenler.set(d.id,g);
     return;
   }
   const g=gelenler.get(d.id);if(!g||g.bitti)return;
   if(d.t==='p'){
+    if(typeof d.yer==='number'&&d.yer!==g.alinan){if(d.yer>g.alinan)gelenIptal(g,true);return;}   // tekrar gelen parça atlanır, arada boşluk varsa dosya bozuktur
     g.parcalar.push(d.v);g.alinan+=d.v.byteLength;
     g.ui.bar.value=g.boyut?g.alinan/g.boyut:1;
-    const hiz=g.alinan/((performance.now()-g.bas)/1000);
+    const hiz=(g.alinan-g.ilk)/((performance.now()-g.bas)/1000);
     g.ui.alt.textContent=boyut(g.alinan)+' / '+boyut(g.boyut)+' · '+boyut(hiz)+'/s';
   }else if(d.t==='son'){
+    if(g.alinan!==g.boyut){gelenIptal(g,true);g.ui.durum.textContent='Eksik geldi';return;}
     g.bitti=true;g.ui.bitir();
+    alinanlar.add(g.id);if(k&&k.devam)k.gonder({t:'alindi',id:g.id}).catch(()=>{});
     const blob=new Blob(g.parcalar,{type:g.tur});g.parcalar=null;
     const url=URL.createObjectURL(blob);
     g.ui.bar.value=1;g.ui.durum.textContent='Alındı ✓';g.ui.alt.textContent=boyut(blob.size);
@@ -1335,14 +1473,14 @@ $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.va
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
 $('kopBtn').onclick=()=>{
   const k=aktif;if(!k)return;
-  oturumBitir();k.baslatan=false;
+  k.bilerek=true;oturumBitir();k.baslatan=false;
   // karşıya haber ver, ama cevap beklemeden yerelde hemen bitir (ölü bağlantı takılı bırakmasın).
   // Kısa bekleme şart: hemen kapatılırsa 'kes' yolda kaybolur ve karşı taraf kopuş sanıp geri bağlanır
   Promise.race([k.gonder({t:'kes'}).catch(()=>{}).then(()=>bekle(300)),bekle(k.tur==='role'?3000:700)]).finally(()=>{try{k.kapat();}catch{}baglantiBitti(k);});
 };
 $('linkBtn').onclick=()=>kopyala(linkHedef||uygulamaAdresi()+'?k='+benimKod,'Bağlantı kopyalandı');
 $('yeniKodBtn').onclick=()=>{if(aktif||baglaniyor)return;kodDolu=0;benimKod=rastgeleKod();peerBaslat();};
-window.addEventListener('beforeunload',e=>{if(gonderiliyor||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(gonderiliyor||kuyruk.length||[...gelenler.values()].some(g=>!g.bitti)){e.preventDefault();e.returnValue='';}});
 
 // ---------- Uzaktan kontrol ----------
 // Kontrol edilen taraf yalnızca masaüstü uygulamasıdır (window.aktarMasaustu, preload.js).
