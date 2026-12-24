@@ -13,7 +13,10 @@ contextBridge.exposeInMainWorld('aktarMasaustu', {
   bilgisayarAdi: () => ipcRenderer.invoke('bilgisayar-adi'),
   yerelAc: (acik) => ipcRenderer.invoke('yerel-ac', !!acik),
   dosyaAc: (yol, klasor) => ipcRenderer.invoke('dosya-ac', String(yol), !!klasor),
-  indirildiDinle: (cb) => ipcRenderer.on('indirildi', (_e, o) => cb({ yol: String(o && o.yol || '') })),
+  dosyaBas: (id) => ipcRenderer.invoke('dosya-bas', String(id)),
+  dosyaYaz: (id, veri) => ipcRenderer.invoke('dosya-yaz', String(id), veri),
+  dosyaBitir: (id, ad) => ipcRenderer.invoke('dosya-bitir', String(id), String(ad)),
+  dosyaSil: (id) => ipcRenderer.invoke('dosya-sil', String(id)),
   bitirIstendi: (cb) => ipcRenderer.on('bitir', () => cb()),
   afisBitir: () => ipcRenderer.send('afis-bitir')
 });

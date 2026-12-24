@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ApkUpdaterPlugin.class);
         registerPlugin(AgPlugin.class);
         registerPlugin(PaylasPlugin.class);
+        registerPlugin(ArkaPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

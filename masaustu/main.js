@@ -1,11 +1,12 @@
 // Aktar masaüstü uygulaması (Mehmet Karadeniz, 2026-2027)
-const { app, BrowserWindow, shell, Menu, session, ipcMain, desktopCapturer, screen, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, Menu, session, ipcMain, desktopCapturer, screen, Tray, nativeImage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const TEST = !!process.env.AKTAR_TEST;
 let girdi = null;
 const yerel = require('./yerel');
+const depo = require('./depo');
 if (process.platform === 'win32') {
   try { girdi = require('./girdi'); } catch (e) { console.error('Girdi modülü yüklenemedi:', e); }
 }
@@ -46,6 +47,14 @@ function ac() {
   });
   pencere.on('close', (e) => {
     if (ayar.tepside && !cikiliyor) { e.preventDefault(); pencere.hide(); tepsiKur(); }
+  });
+  // Süren ya da bekleyen aktarım varken Electron pencereyi sessizce kapatmaz: kullanıcıya sor
+  pencere.webContents.on('will-prevent-unload', (e) => {
+    const s = TEST ? Number(process.env.AKTAR_TEST_KAPAT || 0) : dialog.showMessageBoxSync(pencere, {
+      type: 'question', buttons: ['Kapat', 'Vazgeç'], defaultId: 1, cancelId: 1, title: 'Aktar',
+      message: 'Aktarım henüz bitmedi.', detail: 'Kapatırsan yarım kalan ve sırada bekleyen dosyalar kaybolur.'
+    });
+    if (s === 0) e.preventDefault(); else cikiliyor = false;
   });
   if (TEST) pencere.webContents.on('console-message', (_e, _l, m) => console.log('[sayfa] ' + m));
 }
@@ -135,6 +144,14 @@ ipcMain.handle('dosya-ac', async (e, yol, klasor) => {
   return (await shell.openPath(yol)) === '';
 });
 
+// Gelen dosya parçalar hâlinde doğrudan İndirilenler klasörüne yazılır
+const anaPencere = (e) => !!pencere && e.sender === pencere.webContents;
+const depoIslemi = (ad, is) => ipcMain.handle(ad, (e, ...a) => { if (!anaPencere(e)) throw new Error('yetki'); return is(...a); });
+depoIslemi('dosya-bas', (id) => depo.bas(app.getPath('downloads'), id));
+depoIslemi('dosya-yaz', (id, veri) => depo.yaz(id, veri));
+depoIslemi('dosya-bitir', async (id, ad) => { const yol = await depo.bitir(id, ad); kaydedilen.add(yol); return yol; });
+depoIslemi('dosya-sil', (id) => depo.sil(id));
+
 // Yerel ağ aktarımı: yalnızca ana pencere açıp kapatabilir
 // Windows güvenlik duvarı: telefonun yerel ağdan 8765-8776 portlarına gelmesine izin ver (yönetici onayı ister)
 ipcMain.handle('guvenlik-duvari', () => new Promise((coz) => {
@@ -175,6 +192,7 @@ ipcMain.on('ayar', (e, o) => {
 app.on('second-instance', goster);
 
 app.whenReady().then(() => {
+  depo.temizle(app.getPath('downloads'));
   // Gelen dosyalar sormadan İndirilenler klasörüne kaydedilsin
   session.defaultSession.on('will-download', (e, item) => {
     const klasor = app.getPath('downloads');
@@ -185,7 +203,6 @@ app.whenReady().then(() => {
     item.setSavePath(hedef);
     item.once('done', (_, durum) => {
       if (durum === 'completed') kaydedilen.add(hedef);
-      if (durum === 'completed' && pencere) pencere.webContents.send('indirildi', { yol: hedef });
       if (durum === 'completed' && pencere) pencere.webContents.executeJavaScript(
         `bildir(${JSON.stringify('İndirilenler klasörüne kaydedildi')})`).catch(() => {});
     });
@@ -194,5 +211,6 @@ app.whenReady().then(() => {
   if (gizliBasla) tepsiKur(true);
 });
 
-app.on('before-quit', () => { cikiliyor = true; yerel.durdur(); });
+app.on('before-quit', () => { cikiliyor = true; });
+app.on('will-quit', () => yerel.durdur());
 app.on('window-all-closed', () => app.quit());

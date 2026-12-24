@@ -35,7 +35,7 @@ Bilinmesi gerekenler:
 ## Kopunca yeniden bağlanma
 
 - Bağlanan cihaz (genelde telefon) son oturumu 12 saat hatırlar. Uygulama kapatılıp açılınca, ekran kilidinden dönünce ya da Wi-Fi ile mobil veri arasında geçince kendiliğinden geri bağlanır (en çok 8 deneme).
-- Kopma anında süren dosya silinmez: iki tarafta **Bekliyor · %…** yazar, aynı cihaz geri bağlanınca kaldığı yerden sürer. Sıradaki dosyalar da bekler. İki cihazda da 1.13.0 ya da üstü gerekir; alınan yarım dosya en çok 30 dakika bekletilir. Uygulama tamamen kapanırsa bekleyen dosyalar kaybolur.
+- Kopma anında süren dosya silinmez: iki tarafta **Bekliyor · %…** yazar, aynı cihaz geri bağlanınca kaldığı yerden sürer. Sıradaki dosyalar da bekler. İki cihazda da 1.13.0 ya da üstü gerekir; alınan yarım dosya masaüstü uygulamasında ve APK'da en çok 12 saat, tarayıcıda 30 dakika bekletilir. Uygulama tamamen kapanırsa bekleyen dosyalar kaybolur.
 - İki taraftan birinde **Bağlantıyı kes**'e basılırsa geri bağlanmaz. Yarım ve sıradaki dosyalar da bırakılır.
 - PC'nin interneti kesilip gelince kodu değişmez.
 - Şifreli moddaki uzaktan kontrol, bağlantı geri gelince kendiliğinden sürer. Onay modunda PC'de yeniden onay gerekir.
@@ -43,6 +43,14 @@ Bilinmesi gerekenler:
 ## Android Paylaş menüsü (APK)
 
 Galeri, WhatsApp, Dosyalarım gibi uygulamalarda **Paylaş › Aktar** seçilen dosya, fotoğraf ya da metin PC'ye gider. Bağlı değilse Aktar açık kaldığı sürece bekler, ilk bağlantıda gönderilir. Birden fazla dosya tek ZIP olur.
+
+## Ekran kapalıyken aktarım (APK)
+
+Aktarım başlayınca bildirim çubuğunda ilerleme görünür; ekran kapansa ya da başka uygulamaya geçilse de sürer. Bağlantı koparsa 10 dakika boyunca arka planda yeniden bağlanmayı dener. Aktarım bitince bildirim kalkar. Uygulama son uygulamalardan kaydırılıp kapatılırsa aktarım durur.
+
+## Kayıtlı cihazlar
+
+Kodla bağlanılan cihaz **Kayıtlı cihazlar** listesine eklenir, sonraki sefer adına dokunmak yeter. ✏️ ile ad verilir (Okul PC, Ev PC), ✕ ile silinir. PC'nin kodu değişirse yeni kodla bir kez bağlanmak kaydı günceller.
 
 ## Uzaktan kontrol (Windows masaüstü sürümü)
 
@@ -67,7 +75,8 @@ Güncellemek için yeni ZIP'teki `Kur.bat`'ı tekrar çalıştırın. Kaldırmak
 ## Bilinmesi gerekenler
 
 - Aktarım sırasında iki sayfa da açık kalmalı. Telefon ekranı kapanırsa veya sekme arka plana atılırsa aktarım yarıda kalabilir.
-- Gelen dosya tamamlanana kadar bellekte tutulur. Telefonda birkaç GB'lık tek dosya sorun çıkarabilir.
+- Masaüstü uygulaması ve APK gelen dosyayı parça parça diske yazar. Tarayıcıda dosya tamamlanana kadar bellekte tutulur; birkaç GB'lık tek dosya orada sorun çıkarabilir.
+- Birden fazla dosyanın toplamı 500 MB'ı geçerse ZIP yapılmaz, ayrı ayrı gönderilir.
 - Doğrudan bağlantı engelli ağlarda WebRTC önce Metered'ın ücretsiz ortak **Open Relay** TURN sunucusunu (80/443, TLS) dener; veri yine uçtan uca şifrelidir (DTLS).
 - Eşleştirme için PeerJS'in ücretsiz genel sunucusu (`0.peerjs.com`) kullanılır. Bu sunucu yalnızca iki cihazı tanıştırır, dosya oradan geçmez.
 - **Aktarıcı modu:** Doğrudan bağlantı 12 saniyede kurulamazsa (okul/kurum ağları WebRTC'yi engelleyebilir) uygulama kendiliğinden ücretsiz Piping Server'a (`ppng.io`) geçer. Bu sunucu veriyi saklamaz, iki cihaz bağlıyken akıtır. Dosyalar göndermeden önce tarayıcıda AES-GCM ile şifrelenir; anahtar iki cihaz arasında ECDH ile üretilir, sunucu içeriği göremez. Durum satırında "(aktarıcı üzerinden)" yazar. Hız için 3 paralel hat kullanılır; kesilen parçalar yeniden denenir.
