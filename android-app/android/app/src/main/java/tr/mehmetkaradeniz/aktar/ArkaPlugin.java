@@ -1,7 +1,12 @@
 package tr.mehmetkaradeniz.aktar;
 
 import android.Manifest;
+import android.graphics.Color;
 import android.os.Build;
+import android.view.Window;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -42,6 +47,29 @@ public class ArkaPlugin extends Plugin {
     @PermissionCallback
     private void izinSonuc(PluginCall call) {
         call.resolve();
+    }
+
+    // Durum ve gezinme çubuğu sayfanın gece/gündüz rengini alır
+    @PluginMethod
+    public void cubuk(PluginCall call) {
+        final boolean koyu = Boolean.TRUE.equals(call.getBoolean("koyu", false));
+        final int renk;
+        try {
+            renk = Color.parseColor(call.getString("renk", "#000000"));
+        } catch (IllegalArgumentException e) {
+            call.reject("renk");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            Window w = getActivity().getWindow();
+            WindowInsetsControllerCompat k = WindowCompat.getInsetsController(w, w.getDecorView());
+            // Koyu simge desteklemeyen eski Android'de açık renkli çubukta simgeler görünmez olurdu
+            if (koyu || Build.VERSION.SDK_INT >= 23) w.setStatusBarColor(renk);
+            if (koyu || Build.VERSION.SDK_INT >= 26) w.setNavigationBarColor(renk);
+            k.setAppearanceLightStatusBars(!koyu);
+            k.setAppearanceLightNavigationBars(!koyu);
+            call.resolve();
+        });
     }
 
     @Override

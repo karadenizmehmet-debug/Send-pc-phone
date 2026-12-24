@@ -88,7 +88,7 @@ Güncellemek için yeni ZIP'teki `Kur.bat`'ı tekrar çalıştırın. Kaldırmak
 index.html       Uygulama (HTML/CSS/JS tek dosya)
 sw.js            Service worker (çevrimdışı önbellek, güncelleme)
 manifest.json    PWA bilgileri
-lib/             PeerJS 1.5.5, qrcode-generator, fflate (ZIP), jsQR (QR okuma) — yerel kopya
+lib/             PeerJS 1.5.5, qrcode-generator, fflate (ZIP), jsQR (QR okuma), Inter yazı tipi (SIL OFL) — yerel kopya
 icons/           Uygulama simgeleri
 ```
 

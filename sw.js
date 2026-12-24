@@ -1,6 +1,6 @@
 const SURUM = '1.14.0';
 const CACHE = 'send-pc-phone-v' + SURUM;
-const DOSYALAR = ['./', './index.html', './manifest.json', './lib/peerjs.min.js', './lib/qrcode.js', './lib/fflate.js', './lib/jsqr.js', './icons/icon-192.png', './icons/icon-512.png'];
+const DOSYALAR = ['./', './index.html', './manifest.json', './lib/peerjs.min.js', './lib/qrcode.js', './lib/fflate.js', './lib/jsqr.js', './lib/inter.woff2', './lib/inter-tr.woff2', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(DOSYALAR)));

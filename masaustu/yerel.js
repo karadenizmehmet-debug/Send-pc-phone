@@ -18,10 +18,10 @@ const NABIZ_MS = 4000;   // ölü bağlantı (kilitlenen/ağdan çıkan telefon)
 
 const TURLER = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon'
+  '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2'
 };
 // Yalnızca uygulamanın kendi dosyaları servis edilir; başka yola izin yok
-const IZINLI = /^\/(index\.html|manifest\.json|lib\/[\w.-]+\.js|icons\/[\w.-]+\.(png|ico))$/;
+const IZINLI = /^\/(index\.html|manifest\.json|lib\/[\w.-]+\.(js|woff2)|icons\/[\w.-]+\.(png|ico))$/;
 
 const jeton = crypto.randomBytes(16).toString('hex');   // yalnızca PC penceresi bilir
 let sunucu = null, guvenli = null, wss = null, port = 0, guvenliPort = 0, nabiz = null;
