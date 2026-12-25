@@ -276,7 +276,7 @@ body.native #kodKart{order:1}body.native #gecmisKart{order:2}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.15.0';
+const APP_VERSION='1.15.1';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -598,7 +598,8 @@ function baglan(kod){
     (async()=>{
       const agl=await agWifi();
       if(!wifiVar){baglaniyor=false;internetBaglan(kod);return;}   // mobil veride: yerel ağı taramadan internete
-      const liste=a[0]?[a[0]]:await lanBul(agl);
+      lanPlan={kalan:await taranacakAglar(agl,a[0]),denenen:new Set()};
+      const liste=a[0]?[a[0]]:await lanSonraki();
       if(liste.length)yerelBaglan(kod,liste[0],a[1]||'',liste.slice(1));
       else{await agCoz();baglaniyor=false;internetBaglan(kod);}
     })().catch(e=>{console.warn(e);baglanamadi('Bağlantı kurulamadı');});
@@ -609,6 +610,7 @@ function baglan(kod){
   if(!peer||!peer.open){
     // İnternet sunucusu henüz hazır değil (ör. Wi-Fi'den mobil veriye geçiş): 12 sn bekle
     baglaniyor=true;durum('İnternet bağlantısı bekleniyor…','bekliyor');$('baglanBtn').disabled=true;
+    if(NATIVE)peerPlanla(100);   // internetsiz Wi-Fi'ye bağlıyken kopmuş olabilir: beklemeden yeni ağdan bağlan
     let n=0;const t=setInterval(()=>{
       if(aktif){clearInterval(t);return;}
       if(peer&&peer.open){clearInterval(t);baglaniyor=false;internetBaglan(kod);}
@@ -700,7 +702,12 @@ async function agTesti(){
   const kayitli=(localStorage.getItem('aktarYerelAdres')||'').split('|')[0], elle=ipDuzelt($('pcIp').value);
   for(const h of [...new Set([elle,kayitli].filter(Boolean))])yaz('PC '+h+': '+await yoklaAyrinti(h));
   const aglar=l.filter(x=>/^(wlan|swlan|ap|softap|eth|wifi)/i.test(x.ad||'')).map(x=>x.ip.split('.').slice(0,3).join('.'));
-  if(aglar.length){yaz('Ağ taranıyor: '+aglar.join(', ')+' …');const b=await lanBul(aglar);yaz('Bulunan Aktar PC\'leri: '+(b.join(', ')||'hiçbiri'));}
+  if(aglar.length){
+    const hepsi=[...new Set([...aglar,...bilinenAglar()])], b=[];
+    yaz('Ağ taranıyor: '+hepsi.join(', ')+' …');
+    for(const a of hepsi)b.push(...await lanTara(a));
+    yaz('Bulunan Aktar PC\'leri: '+(b.join(', ')||'hiçbiri'));
+  }
   else yaz('Taranacak Wi-Fi ağı yok');
   if(!aktif&&!baglaniyor)await agCoz();   // internetsiz Wi-Fi'ye bağlı kalmasın
   yaz('İnternet sunucusu: '+(peer&&peer.open?'bağlı':'bağlı değil'));
@@ -746,18 +753,36 @@ async function aktarVarMi(ip){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),700);
   try{await fetch('http://'+ip+':8765/yerel.json',{mode:'no-cors',signal:c.signal,cache:'no-store'});return true;}catch{return false;}finally{clearTimeout(t);}
 }
-async function lanBul(ekle=[]){
-  const kendi=[...ekle,await kendiAgi()].filter(Boolean);
-  const ag=[...new Set(kendi.length?kendi:['192.168.1','192.168.0','192.168.43','192.168.7','172.20.10'])];   // telefonun ağı biliniyorsa yalnızca onu tara (internete geçiş gecikmesin)
-  for(const a of ag){
-    const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1)),bulunan=[];
-    await Promise.all(Array.from({length:128},async()=>{while(adaylar.length){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan.push(ip+':8765');}}));
-    if(bulunan.length)return bulunan;   // aynı ağda birden fazla PC olabilir: hepsi kodla denenir
+// Daha önce PC bulunan IP blokları (yeni olan önde). Okulda kablolu ve kablosuz ayrı bloktadır:
+// telefon yalnızca kendi bloğuna bakarsa kablolu PC'yi göremez.
+function bilinenAglar(){
+  let l=[];try{l=JSON.parse(localStorage.getItem('aktarAglar'))||[];}catch{}
+  return [...new Set([...l,...cihazlar().map(c=>blok(c.adres))])].filter(x=>/^\d+\.\d+\.\d+$/.test(x||'')).slice(0,3);
+}
+function blok(host){const m=/^(\d+\.\d+\.\d+)\.\d+(:|\||$)/.exec(host||'');return m?m[1]:'';}
+function agiHatirla(host){const b=blok(host);if(b)localStorage.setItem('aktarAglar',JSON.stringify([b,...bilinenAglar().filter(x=>x!==b)].slice(0,3)));}
+async function taranacakAglar(ekle=[],kayitli=''){
+  const kendi=[...ekle,await kendiAgi()].filter(Boolean), bilinen=bilinenAglar();
+  return [...new Set([blok(kayitli),...(kendi.length?kendi:['192.168.1','192.168.0','192.168.43','192.168.7','172.20.10']),...bilinen])].filter(Boolean);   // telefonun ağı biliniyorsa yaygın ağlar taranmaz (internete geçiş gecikmesin)
+}
+async function lanTara(a){
+  const adaylar=Array.from({length:254},(_,i)=>a+'.'+(i+1)),bulunan=[];
+  await Promise.all(Array.from({length:128},async()=>{while(adaylar.length){const ip=adaylar.shift();if(await aktarVarMi(ip))bulunan.push(ip+':8765');}}));
+  return bulunan;
+}
+// Sıradaki blokları tara. Aynı blokta birden fazla PC olabilir: hepsi kodla denenir, hiçbiri tutmazsa sonraki bloğa geçilir.
+let lanPlan=null;
+async function lanSonraki(){
+  const p=lanPlan;
+  while(p&&p.kalan.length){
+    const l=(await lanTara(p.kalan.shift())).filter(h=>!p.denenen.has(h));
+    if(l.length)return l;
   }
   return [];
 }
 function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
   const duz=NATIVE;
+  if(lanPlan)lanPlan.denenen.add(host);
   const donus=NATIVE&&!yerelSayfa;   // APK: yerel ağda bulunamazsa internete geç   // APK: şifresiz ws, uygulama güvenli bağlamda olduğu için uzaktan kontrol açık
   const sifreli=duz||(yedek?true:location.protocol==='https:');
   const ws=new WebSocket((duz||!sifreli?'ws://':'wss://')+host+'/ws?r=tel&kod='+kod+'&c='+encodeURIComponent(CIHAZ)+(duz?'&sc=1':''));
@@ -779,7 +804,7 @@ function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
         if(bitti)return;
         clearTimeout(zaman);k=yerelNesnesi(ws,c.ad||'PC',null,sifreli);k.baslatan=true;k.dus=dus;
         k.kontrol=()=>{const t=Date.now();try{ws.send(JSON.stringify({ctl:'ping'}));}catch{}setTimeout(()=>{if(aktif===k&&sonPong<t)dus();},4000);};
-        mesgulSayac=0;if(NATIVE)localStorage.setItem('aktarYerelAdres',host+'|'+yedek);bagliOldu(k);
+        mesgulSayac=0;if(NATIVE){localStorage.setItem('aktarYerelAdres',host+'|'+yedek);agiHatirla(host);}bagliOldu(k);
       }
       return;
     }
@@ -803,10 +828,13 @@ function yerelBaglan(kod,host=location.host,yedek='',siradaki=[]){
     // Sertifika henüz kabul edilmediyse uygulama içi bağlantı kurulamaz: sayfayı PC'nin adresine götür (bir kez uyarıyı kabul et)
     if(yedek&&!e.reason&&!NATIVE){location.href=yedek;return;}
     if(donus&&e.reason!=='mesgul'&&e.reason!=='kilit'){
-      baglaniyor=false;
-      const vardi=localStorage.getItem('aktarYerelAdres');localStorage.removeItem('aktarYerelAdres');
-      if(vardi&&e.reason!=='kod'){baglan(kod);return;}   // kayıtlı adres eskimiş (PC'nin adresi değişmiş): ağı yeniden tara   // kayıtlı adres eskimiş: ağı yeniden tara
-      agCoz().then(()=>internetBaglan(kod));return;
+      localStorage.removeItem('aktarYerelAdres');   // kayıtlı adres eskimiş olabilir: kalan blokları tara, bulunamazsa internet
+      lanSonraki().then(async l=>{
+        if(aktif||!baglaniyor)return;
+        if(l.length){yerelBaglan(kod,l[0],'',l.slice(1));return;}
+        baglaniyor=false;await agCoz();internetBaglan(kod);
+      });
+      return;
     }
     const n={kod:'Kod yanlış',mesgul:'Diğer cihaz başka biriyle bağlı',kilit:'Çok fazla yanlış deneme, 10 dakika sonra dene','pc-yok':'PC hazır değil'};
     baglanamadi(n[e.reason]||'Bağlantı kurulamadı. PC ile aynı ağda mısın?',e.reason==='kod'||e.reason==='kilit');
@@ -943,7 +971,7 @@ function qrSonuc(metin){
   if(aktif||baglaniyor)return true;
   baglaniyor=true;durum('Aynı ağda aranıyor…','bekliyor');$('baglanBtn').disabled=true;
   localStorage.setItem('aktarSonKod',k);
-  if(NATIVE){const h=u.protocol==='https:'?u.hostname+':'+(+u.port-1):u.host;localStorage.removeItem('aktarYerelAdres');agWifi().then(()=>yerelBaglan(k,h));}   // APK: şifreli QR'da da düz porta (https portunun bir eksiği) bağlan
+  if(NATIVE){const h=u.protocol==='https:'?u.hostname+':'+(+u.port-1):u.host;localStorage.removeItem('aktarYerelAdres');lanPlan=null;agWifi().then(()=>yerelBaglan(k,h));}   // APK: şifreli QR'da da düz porta (https portunun bir eksiği) bağlan
   else if(u.protocol==='https:'&&location.protocol==='https:')yerelBaglan(k,u.host,u.href);
   else location.href=u.href;
   return true;

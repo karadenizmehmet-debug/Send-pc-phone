@@ -52,6 +52,8 @@ Aktarım başlayınca bildirim çubuğunda ilerleme görünür; ekran kapansa ya
 
 PC'deki Aktar yerel IP adreslerini bağlanınca telefona bildirir. Telefon internetten bağlandıysa bu adresleri Wi-Fi üzerinden dener; ulaşırsa bağlantıyı aynı ağa taşır. Farklı IP bloklarında da çalışır, yeter ki ağ iki blok arasında geçişe izin versin (TCP 8765-8776).
 
+Telefon ayrıca daha önce PC bulduğu son 3 IP bloğunu hatırlar ve kodla bağlanırken onları da tarar; bunun için internet gerekmez.
+
 ## Kayıtlı cihazlar
 
 Kodla bağlanılan cihaz **Kayıtlı cihazlar** listesine eklenir, sonraki sefer adına dokunmak yeter. ✏️ ile ad verilir (Okul PC, Ev PC), ✕ ile silinir. PC'nin kodu değişirse yeni kodla bir kez bağlanmak kaydı günceller.
