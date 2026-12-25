@@ -48,6 +48,10 @@ Galeri, WhatsApp, Dosyalarım gibi uygulamalarda **Paylaş › Aktar** seçilen 
 
 Aktarım başlayınca bildirim çubuğunda ilerleme görünür; ekran kapansa ya da başka uygulamaya geçilse de sürer. Bağlantı koparsa 10 dakika boyunca arka planda yeniden bağlanmayı dener. Aktarım bitince bildirim kalkar. Uygulama son uygulamalardan kaydırılıp kapatılırsa aktarım durur.
 
+## Aynı ağa kendiliğinden geçiş (APK)
+
+PC'deki Aktar yerel IP adreslerini bağlanınca telefona bildirir. Telefon internetten bağlandıysa bu adresleri Wi-Fi üzerinden dener; ulaşırsa bağlantıyı aynı ağa taşır. Farklı IP bloklarında da çalışır, yeter ki ağ iki blok arasında geçişe izin versin (TCP 8765-8776).
+
 ## Kayıtlı cihazlar
 
 Kodla bağlanılan cihaz **Kayıtlı cihazlar** listesine eklenir, sonraki sefer adına dokunmak yeter. ✏️ ile ad verilir (Okul PC, Ev PC), ✕ ile silinir. PC'nin kodu değişirse yeni kodla bir kez bağlanmak kaydı günceller.
