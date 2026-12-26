@@ -7,8 +7,8 @@ Dosyalar bir sunucuya yüklenmez. Bağlantı WebRTC ile doğrudan iki cihaz aras
 ## Kullanım
 
 1. İki cihazda da uygulamayı açın: `https://karadenizmehmet-debug.github.io/Send-pc-phone/`
-2. Bir cihazda görünen 6 haneli kodu diğer cihaza girip **Bağlan**'a basın. Telefonla PC ekranındaki QR kodu okutmak da olur.
-3. Bağlantı kurulunca **Dosya seç** (PC'de sürükle-bırak da çalışır) veya **Metni gönder**.
+2. Bir cihazda **Kodum** sekmesindeki 6 haneli kodu, diğer cihazın **Bağlan** sekmesine yazın; 6. hanede kendisi bağlanır. Telefonla PC ekranındaki QR kodu okutmak da olur.
+3. Bağlantı kurulunca **Dosya seç** (PC'de sürükle-bırak da çalışır) veya metin kutusundaki **ok** düğmesi.
 4. Gelen dosya otomatik iner; inmezse satırdaki **İndir** düğmesine basın.
 5. Birden fazla dosya seçilirse tek bir ZIP yapılıp gönderilir.
 6. Süren bir aktarım, satırdaki **✕** ile iki taraftan da iptal edilebilir.

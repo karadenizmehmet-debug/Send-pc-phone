@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="author" content="Mehmet Karadeniz, 2026-2027">
-<meta name="theme-color" content="#f2f2f7">
+<meta name="theme-color" content="#dcedf0">
 <title>Aktar</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icons/icon-192.png">
@@ -113,7 +113,6 @@ details[open]>summary .ok{transform:rotate(90deg)}
 #ukSifreAlan{padding:4px 16px 12px}#ukSifreDurum{margin:0;padding:0 16px 12px}
 footer{text-align:center;padding:8px 28px calc(22px + env(safe-area-inset-bottom));color:var(--soluk);font-size:13px}
 body.native #qr,body.native #linkBtn,body.native #qrNot{display:none}
-body.native #kodKart{order:1}body.native #gecmisKart{order:2}
 #bildirim{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translate(-50%,8px);max-width:calc(100vw - 40px);width:max-content;background:rgba(44,44,46,.94);color:#fff;padding:12px 20px;border-radius:24px;font-size:15px;font-weight:500;text-align:center;opacity:0;transition:opacity .2s,transform .2s ease-out;pointer-events:none;z-index:50}
 #bildirim.goster{opacity:1;transform:translate(-50%,0)}
 /* Tam ekran katmanlar (kamera, önizleme, uzaktan kontrol) */
@@ -151,6 +150,47 @@ body.native #kodKart{order:1}body.native #gecmisKart{order:2}
 #guncelle{display:none;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:600px;margin:0 auto;background:var(--yuzey);color:var(--yazi);box-shadow:0 6px 28px rgba(0,0,0,.22);border-radius:16px;padding:10px 10px 10px 18px;min-height:60px;gap:12px;align-items:center;justify-content:space-between;z-index:15;font-size:15px}
 #guncelle button{background:var(--dolgu);color:#fff;border:0;border-radius:20px;min-height:40px;padding:0 18px;font-weight:600;font-size:15px;flex:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ===== Cam arayüz · Mehmet Karadeniz, 2026-2027 =====
+   Renkli ışıklı zemin, üstünde buzlu cam paneller. Yalnız görünüm; yukarıdaki kuralları ezer. */
+:root{--bg:#dcedf0;--kart:rgba(255,255,255,.58);--yazi:#06201f;--soluk:#3f5a5c;--ana:#075f57;--dolgu:#0a7268;--ince:rgba(255,255,255,.62);--cizgi:rgba(6,50,50,.13);--cam:transparent;--yuzey:#f4fafa;--kenar:rgba(255,255,255,.85);--golge:0 18px 40px -22px rgba(6,60,66,.5);--i1:#6fdcc8;--i2:#8db9ff;--i3:#ffdcae;--i4:#c3b4ff}
+[data-theme="dark"]{--bg:#041217;--kart:rgba(255,255,255,.09);--yazi:#f1fbfa;--soluk:#a9c2c4;--ana:#6ee7d6;--dolgu:#0d8075;--ince:rgba(255,255,255,.12);--cizgi:rgba(255,255,255,.13);--cam:transparent;--yuzey:#12262c;--kenar:rgba(255,255,255,.2);--golge:0 22px 44px -22px #000;--i1:#0b7d70;--i2:#1c4fa8;--i3:#0f5f4a;--i4:#4b2c96}
+body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(75vmax 55vmax at 0 4%,var(--i1),transparent 68%),radial-gradient(70vmax 60vmax at 108% 22%,var(--i2),transparent 66%),radial-gradient(70vmax 55vmax at 88% 104%,var(--i4),transparent 64%),radial-gradient(60vmax 50vmax at -8% 92%,var(--i3),transparent 66%),var(--bg)}
+.grup,#birak,.sekmeler,.kodAlan,.metinAlan,header button .ik,#guncelle{background:var(--kart);-webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);box-shadow:inset 0 0 0 1px var(--kenar),var(--golge)}
+.grup{border-radius:28px}
+header{-webkit-backdrop-filter:none;backdrop-filter:none;position:relative;padding-top:calc(16px + env(safe-area-inset-top))}
+header button .ik{width:42px;height:42px;padding:10px}
+main{max-width:520px;gap:18px}
+.durum{align-self:flex-start;margin:0;padding:0 2px;font-size:16px;color:var(--soluk)}
+h2{font-size:22px}
+.sekmeler{display:flex;padding:4px;border-radius:999px}
+.sekmeler button{flex:1;min-height:46px;border:0;border-radius:999px;background:none;color:var(--yazi);font-weight:600;cursor:pointer}
+.sekmeler button[aria-selected="true"]{background:var(--dolgu);color:#fff}
+body:not([data-sekme="kod"]) #kodKart,body[data-sekme="kod"] #baglanKart,body.bagli .sekmeler{display:none}
+/* Bağlan: önce kayıtlı cihaz, sonra QR, sonra kod */
+#baglanKart{display:flex;flex-direction:column;gap:14px}#baglanKart .grup+.grup{margin:0}
+.cihazSatir .sira{min-height:72px;font-weight:600}.sira>.ik:first-child,.simge{width:42px;height:42px;padding:10px;border-radius:50%}
+.sira+.sira::before,.ic+.sira::before,.cihazSatir+.cihazSatir::before,.liste li+li::before{left:70px}
+.qrDev{width:100%;min-height:190px;border:0;color:var(--yazi);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:20px;font-weight:600;cursor:pointer}
+.qrDev .ik{width:92px;height:92px;padding:24px;border-radius:50%;background:var(--dolgu);color:#fff;stroke-width:1.6}
+.kodAlan,.metinAlan{display:flex;align-items:center;gap:6px;border-radius:28px;padding:7px}
+.kodAlan input,.metinAlan textarea{background:none;min-height:50px}.kodAlan input.kodgir{padding-left:58px}
+.kodAlan .btn,.metinAlan .btn{flex:none;width:50px;min-height:50px;height:50px;padding:0;border-radius:50%}.kodAlan .btn .ik,.metinAlan .btn .ik{width:24px;height:24px}
+.kodAlan input:focus-visible,.metinAlan textarea:focus-visible{outline:0}.kodAlan:focus-within,.metinAlan:focus-within{box-shadow:inset 0 0 0 2px var(--ana),var(--golge)}
+.yardim{margin:-4px 0 0;text-align:center}
+/* Kodum */
+.kod{font-size:54px;font-weight:750;padding:10px 0 2px}#qr img{border-radius:22px;padding:14px;width:216px;height:216px}
+/* Bağlı: tek büyük iş, dosya göndermek */
+#gonderKart{display:flex;flex-direction:column;gap:14px}#gonderKart .basSatir{margin:0}#gonderKart .grup{margin:0!important}.grup:has(>#ukBtn.gizli){display:none}
+#birak{border-radius:34px;padding:44px 20px}#birak .simge{width:96px;height:96px;padding:26px;margin-bottom:12px;stroke-width:2}#birak b{font-size:22px;font-weight:700}
+.metinAlan{align-items:flex-end}.metinAlan textarea{resize:none;height:50px;field-sizing:content;max-height:180px;padding:14px 14px 12px}
+#gecmisKart:has(#bos){display:none}
+.liste li{grid-template-columns:42px minmax(0,1fr);padding:14px 16px}progress{height:8px;border-radius:4px}
+.btn,.liste .btn,input,textarea{border-radius:999px}textarea,#ukSifre{border-radius:24px}.btn.ikincil{background:var(--ince)}
+#modal .kutu{border-radius:30px;box-shadow:0 30px 70px -20px rgba(0,0,0,.5)}#modal input{background:var(--cizgi);border-radius:16px}
+#guncelle{border-radius:999px;background:var(--yuzey)}
+.anahtar input[type=checkbox]{background:var(--cizgi)}.anahtar input[type=radio]{border-radius:4px}
+@media (prefers-reduced-transparency:reduce){:root{--kart:#f3fafa}[data-theme="dark"]{--kart:#14272d}}
 .gizli{display:none!important}
 </style>
 </head>
@@ -164,30 +204,18 @@ body.native #kodKart{order:1}body.native #gecmisKart{order:2}
 <main>
   <div class="durum" id="bagKart" role="status"><span class="nokta" id="nokta"></span><span id="durumYazi">Sunucuya bağlanıyor…</span></div>
 
-  <section id="kodKart">
-    <h2>Bu cihazın kodu</h2>
-    <div class="grup">
-      <div class="ic">
-        <div class="kod" id="benimKod">------</div>
-        <div id="qr"></div>
-        <p class="soluk gizli" id="pcAdres" style="margin:12px 0 0;text-align:center"></p>
-      </div>
-      <button class="sira" id="linkBtn"><i data-ik="baglanti"></i>Bağlantıyı kopyala</button>
-      <button class="sira gizli" id="yerelDiger"><i data-ik="ag"></i>Başka ağ adresi göster</button>
-      <button class="sira gizli" id="duvarBtn"><i data-ik="kalkan"></i>Telefon bağlanamıyorsa</button>
-      <button class="sira" id="yeniKodBtn"><i data-ik="yenile"></i>Yeni kod</button>
-    </div>
-    <p class="soluk not" id="qrNot">Diğer cihazda bu kodu gir ya da QR'ı okut. Aynı ağdaysanız doğrudan, değilseniz internetten bağlanır.</p>
-  </section>
+  <div class="sekmeler" id="sekmeler" role="tablist">
+    <button type="button" role="tab" data-s="baglan">Bağlan</button><button type="button" role="tab" data-s="kod">Kodum</button>
+  </div>
 
   <section id="baglanKart">
-    <h2>Başka cihaza bağlan</h2>
     <div id="kayitli" class="grup gizli"><div id="kayitliListe"></div></div>
-    <div class="grup ic dikey">
-      <input class="kodgir" id="kodGir" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="6 haneli kod" autocomplete="off" style="flex:none;width:100%">
-      <button class="btn tam" id="baglanBtn">Bağlan</button>
-      <button class="btn ikincil tam" id="qrOkutBtn"><i data-ik="qr"></i>QR okut</button>
+    <button class="grup qrDev" id="qrOkutBtn"><i data-ik="qr"></i>QR okut</button>
+    <div class="kodAlan">
+      <input class="kodgir" id="kodGir" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="Diğer cihazdaki 6 haneli kod" autocomplete="off">
+      <button class="btn" id="baglanBtn" title="Bağlan" aria-label="Bağlan"><i data-ik="ok"></i></button>
     </div>
+    <p class="soluk yardim">Diğer cihazda görünen 6 haneyi yaz, kendisi bağlanır.</p>
     <details id="agTani" class="grup gizli">
       <summary class="sira"><i data-ik="ag"></i>Aynı ağda bağlanamıyor musun?<i data-ik="ok" class="ok"></i></summary>
       <div class="ic dikey" style="padding-top:6px">
@@ -199,17 +227,32 @@ body.native #kodKart{order:1}body.native #gecmisKart{order:2}
     </details>
   </section>
 
+  <section id="kodKart">
+    <div class="grup">
+      <div class="ic">
+        <div class="kod" id="benimKod">------</div>
+        <div id="qr"></div>
+        <p class="soluk gizli" id="pcAdres" style="margin:12px 0 0;text-align:center"></p>
+      </div>
+      <button class="sira" id="linkBtn"><i data-ik="baglanti"></i>Bağlantıyı kopyala</button>
+      <button class="sira gizli" id="yerelDiger"><i data-ik="ag"></i>Başka ağ adresi göster</button>
+      <button class="sira gizli" id="duvarBtn"><i data-ik="kalkan"></i>Telefon bağlanamıyorsa</button>
+      <button class="sira" id="yeniKodBtn"><i data-ik="yenile"></i>Yeni kod</button>
+    </div>
+    <p class="soluk not" id="qrNot">Diğer cihazda bu kodu yaz ya da QR'ı okut.</p>
+  </section>
+
   <section class="gizli" id="gonderKart">
-    <div class="basSatir"><h2>Gönder</h2><button class="duz kes" id="kopBtn">Bağlantıyı kes</button></div>
+    <div class="basSatir"><h2 id="kimeYazi">Gönder</h2><button class="duz kes" id="kopBtn">Bağlantıyı kes</button></div>
     <label id="birak">
       <input type="file" id="dosyaSec" multiple hidden>
       <i data-ik="yukari" class="simge"></i>
       <b>Dosya seç</b>
       <span class="soluk"><span class="surukle">Buraya da sürükleyebilirsin. </span>Birden fazla dosya tek ZIP olur.</span>
     </label>
-    <div class="grup ic dikey">
-      <textarea id="metinGir" placeholder="Metin veya bağlantı yaz" aria-label="Gönderilecek metin"></textarea>
-      <button class="btn tam" id="metinBtn">Metni gönder</button>
+    <div class="metinAlan">
+      <textarea id="metinGir" rows="1" placeholder="Metin veya bağlantı yaz" aria-label="Gönderilecek metin"></textarea>
+      <button class="btn" id="metinBtn" title="Metni gönder" aria-label="Metni gönder"><i data-ik="yukari"></i></button>
     </div>
     <div class="grup"><button class="sira gizli" id="ukBtn"><i data-ik="ekran"></i>Bu bilgisayarı uzaktan kontrol et</button></div>
     <p class="soluk not gizli" id="ukIpucu"></p>
@@ -276,7 +319,7 @@ body.native #kodKart{order:1}body.native #gecmisKart{order:2}
 <script src="./lib/qrcode.js"></script>
 <script src="./lib/fflate.js"></script>
 <script>
-const APP_VERSION='1.15.1';
+const APP_VERSION='1.16.0';
 const ON_EK = 'aktar-mk-';          // PeerJS kimlik ön eki
 const P2P_PARCA = 64 * 1024;        // doğrudan bağlantıda parça boyutu
 const ROLE_PARCA = 256 * 1024;      // rölede parça boyutu (mobil yüklemede kısa istekler)
@@ -319,7 +362,7 @@ document.querySelectorAll('[data-ik]').forEach(x=>x.replaceWith(ikon(x.dataset.i
 
 function temaUygula(t){
   document.documentElement.dataset.theme=t;$('temaBtn').replaceChildren(ikon(t==='dark'?'gunes':'ay'));
-  const renk=t==='dark'?'#000000':'#f2f2f7';
+  const renk=t==='dark'?'#0a3a3c':'#dcedf0';
   document.querySelector('meta[name=theme-color]').content=renk;
   if(NATIVE&&Capacitor.Plugins.Arka)Capacitor.Plugins.Arka.cubuk({renk,koyu:t==='dark'}).catch(()=>{});   // Android durum çubuğu sayfayla aynı renk
 }
@@ -436,7 +479,7 @@ function bagliOldu(k){
   if(k.tur==='role'){const e=erken.splice(0);setTimeout(()=>e.forEach(x=>{if(Date.now()-x.t<20000)kutuMesaji(x.buf);}),0);}
   if(k.baslatan){localStorage.setItem('aktarSonTur',k.tur);localStorage.setItem('aktarSonBagli',localStorage.getItem('aktarSonKod')||'');oturumTazele();}
   durum('Bağlı: '+cihazEtiketi(k)+etiket(k),'bagli');
-  $('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
+  document.body.classList.add('bagli');$('gonderKart').classList.remove('gizli');$('baglanKart').classList.add('gizli');$('kodKart').classList.add('gizli');
   $('baglanBtn').disabled=false;
   bildir(k.tur==='role'?'Bağlandı (aktarıcı modu)':k.tur==='yerel'?'Bağlandı (yerel ağ)':'Bağlantı kuruldu');
   karsiYetenek=null;ukBtnGuncelle();yetenekGonder(k);
@@ -450,7 +493,7 @@ function baglantiBitti(k){
   ukKoptu(k);
   ukDurdur(false);ukIzleyiciKapat(false);karsiYetenek=null;ukBtnGuncelle();
   durum('Bağlantı kapandı — hazır','bekliyor');
-  $('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');if(!yerelSayfa)$('kodKart').classList.remove('gizli');
+  document.body.classList.remove('bagli');$('gonderKart').classList.add('gizli');$('baglanKart').classList.remove('gizli');if(!yerelSayfa)$('kodKart').classList.remove('gizli');
   gelenler.forEach(g=>{
     if(g.bitti||g.bekliyor||g.kaydediliyor)return;
     if(k.devam&&!k.bilerek)gelenBeklet(g);else gelenYarim(g);
@@ -918,7 +961,7 @@ async function yerelSayfaMi(){
 }
 function yerelSayfaKur(){
   $('kayitli').classList.add('gizli');   // bu sayfa yalnızca geldiği PC'ye bağlanır
-  yerelSayfa=true;
+  yerelSayfa=true;sekmeAc('baglan');$('sekmeler').classList.add('gizli');
   $('kodKart').classList.add('gizli');
   durum('Yerel ağ — PC\'deki kodu gir','bekliyor');
   otomatikBaglan();   // adresteki kod ya da kopmuş son oturum
@@ -1747,6 +1790,12 @@ function metinSatiri(baslik,m){
 $('baglanBtn').onclick=()=>{if(baglaniyor)return;oturumBitir();baglan($('kodGir').value);};
 $('kodGir').addEventListener('keydown',e=>{if(e.key==='Enter')baglan(e.target.value);});
 $('kodGir').value=localStorage.getItem('aktarSonKod')||'';
+// 6. hane yazılınca ya da kod yapıştırılınca düğmeye basmadan bağlanır
+$('kodGir').addEventListener('input',e=>{const k=e.target.value.replace(/\D/g,'');if(k!==e.target.value)e.target.value=k;if(k.length===6&&!baglaniyor&&!aktif){e.target.blur();$('baglanBtn').click();}});
+// Sekmeler: telefonda Bağlan, bilgisayarda Kodum açılır
+function sekmeAc(s){document.body.dataset.sekme=s;document.querySelectorAll('#sekmeler button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.s===s)));}
+document.querySelectorAll('#sekmeler button').forEach(b=>b.onclick=()=>sekmeAc(b.dataset.s));
+sekmeAc(NATIVE||matchMedia('(pointer:coarse)').matches?'baglan':'kod');
 $('kopBtn').onclick=()=>{
   const k=aktif;if(!k)return;
   k.bilerek=true;oturumBitir();k.baslatan=false;
